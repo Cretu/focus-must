@@ -166,6 +166,17 @@ code, pre { font-family: var(--mono); }
 }
 .copy-btn:hover { background: rgba(217, 119, 87, 0.35); border-color: var(--clay); }
 
+/* Difference table */
+.diff-wrap { overflow-x: auto; margin-top: 28px; }
+.diff-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.diff-table th, .diff-table td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.diff-table thead th { font-family: var(--serif); font-size: 16px; font-weight: 600; }
+.diff-table tbody th { font-weight: 600; white-space: nowrap; }
+.diff-table td.plain { color: var(--text); opacity: 0.62; }
+.diff-table td.ours { color: var(--text); }
+.diff-table td.ours::before { content: "✓ "; color: var(--clay); font-weight: 700; }
+.section-lead { max-width: 62ch; opacity: 0.8; margin-top: 10px; }
+
 /* Omarchy Live Shell Mockup */
 .shell-stage { max-width: 960px; margin: 44px auto 0; }
 .shell-mock {
@@ -349,7 +360,7 @@ footer { border-top: 1px solid var(--border); padding: 38px 0 46px; }
       <span data-i18n="hero.pill">Omarchy Shell 原生插件 · Hyprland + Quickshell</span>
     </div>
     <h1 data-i18n-html="hero.title">把 Focus Must 带到<br/><em>Omarchy</em> 桌面</h1>
-    <p class="lead" data-i18n="hero.lead">为 Omarchy 状态栏与 Hyprland 合成器原生打造：状态栏实时计时、多屏幕独立图层遮蔽、新开非白名单应用系统级阻止，以及可配置的临时放行策略。</p>
+    <p class="lead" data-i18n="hero.lead">不只是倒数——它会执行你写下的计划：非白名单应用所在的屏幕整屏遮蔽（鼠标键盘都进不去），新开的非白名单窗口直接拦截，并统计专注时到底用了哪些应用。</p>
     <div class="cta-row">
       <a class="btn btn-primary btn-lg" href="https://github.com/Cretu/omarchy-focus-must" target="_blank" rel="noopener" data-i18n="hero.repoBtn">插件仓库 (GitHub)</a>
       <a class="btn btn-ghost btn-lg" href="index.html" data-i18n="hero.macBtn">返回 macOS 主页</a>
@@ -396,7 +407,7 @@ footer { border-top: 1px solid var(--border); padding: 38px 0 46px; }
             <div class="shield-timer">24:18</div>
             <div class="shield-app">Google Chrome (google-chrome)</div>
             <div class="shield-actions">
-              <span class="mini-btn primary" data-i18n="mock.hide">收起该应用</span>
+              <span class="mini-btn primary" data-i18n="mock.hide">明白</span>
               <span class="mini-btn" data-i18n="mock.pause">暂停专注</span>
               <span class="mini-btn" data-i18n="mock.temp">临时开启 2 分钟</span>
             </div>
@@ -455,6 +466,61 @@ footer { border-top: 1px solid var(--border); padding: 38px 0 46px; }
         <h3 data-i18n="feat.9.t">状态栏位置可调</h3>
         <p data-i18n="feat.9.d">在设置中把组件移动到状态栏的左 / 中左 / 居中 / 中右 / 右 / 托盘区域。</p>
       </div>
+    </div>
+  </div>
+</section>
+
+<section id="difference">
+  <div class="wrap">
+    <h2 class="sec-title" data-i18n="diff.title">和普通番茄钟的区别</h2>
+    <p class="section-lead" data-i18n="diff.lead">大多数状态栏计时器只负责倒数；Focus Must 会执行你写下的计划。</p>
+    <div class="diff-wrap">
+      <table class="diff-table">
+        <thead>
+          <tr>
+            <th scope="col" data-i18n="diff.col.what">场景</th>
+            <th scope="col" data-i18n="diff.col.plain">普通计时器</th>
+            <th scope="col" data-i18n="diff.col.ours">Focus Must</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row" data-i18n="diff.r1.d">屏幕上已打开的分心应用</th>
+            <td class="plain" data-i18n="diff.r1.plain">不管</td>
+            <td class="ours" data-i18n="diff.r1.ours">整屏图层遮蔽，鼠标与键盘都停在遮蔽层</td>
+          </tr>
+          <tr>
+            <th scope="row" data-i18n="diff.r2.d">专注中新开的分心应用</th>
+            <td class="plain" data-i18n="diff.r2.plain">不管</td>
+            <td class="ours" data-i18n="diff.r2.ours">合成器层面直接关闭，并发送通知</td>
+          </tr>
+          <tr>
+            <th scope="row" data-i18n="diff.r3.d">多显示器</th>
+            <td class="plain" data-i18n="diff.r3.plain">不区分</td>
+            <td class="ours" data-i18n="diff.r3.ours">每块屏幕独立检测，只遮蔽出现违规应用的屏幕</td>
+          </tr>
+          <tr>
+            <th scope="row" data-i18n="diff.r4.d">白名单</th>
+            <td class="plain" data-i18n="diff.r4.plain">无</td>
+            <td class="ours" data-i18n="diff.r4.ours">从正在运行的窗口中挑选，按会话生效，可选 2 分钟临时放行</td>
+          </tr>
+          <tr>
+            <th scope="row" data-i18n="diff.r5.d">会话规则</th>
+            <td class="plain" data-i18n="diff.r5.plain">固定</td>
+            <td class="ours" data-i18n="diff.r5.ours">是否允许暂停、专注时长、是否允许提前结束都可配置</td>
+          </tr>
+          <tr>
+            <th scope="row" data-i18n="diff.r6.d">专注时到底用了什么</th>
+            <td class="plain" data-i18n="diff.r6.plain">无</td>
+            <td class="ours" data-i18n="diff.r6.ours">记录各应用前台时长并在统计页排名</td>
+          </tr>
+          <tr>
+            <th scope="row" data-i18n="diff.r7.d">数据归属</th>
+            <td class="plain" data-i18n="diff.r7.plain">各自为政</td>
+            <td class="ours" data-i18n="diff.r7.ours">与桌面版共用 ~/.focusmust/history.db，文件保持 0700 / 0600</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </section>
@@ -561,7 +627,34 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "nav.install": "安装与命令",
       "hero.pill": "Omarchy Shell 原生插件 · Hyprland + Quickshell",
       "hero.title": "把 Focus Must 带到<br/><em>Omarchy</em> 桌面",
-      "hero.lead": "为 Omarchy 状态栏与 Hyprland 合成器原生打造：状态栏实时计时、多屏幕独立图层遮蔽、新开非白名单应用系统级阻止，以及可配置的临时放行策略。",
+      "hero.lead": "不只是倒数——它会执行你写下的计划：非白名单应用所在的屏幕整屏遮蔽（鼠标键盘都进不去），新开的非白名单窗口直接拦截，并统计专注时到底用了哪些应用。",
+      "diff.title": "和普通番茄钟的区别",
+      "diff.lead": "大多数状态栏计时器只负责倒数；Focus Must 会执行你写下的计划。",
+      "diff.col.what": "场景",
+      "diff.col.plain": "普通计时器",
+      "diff.col.ours": "Focus Must",
+      "diff.r1.d": "屏幕上已打开的分心应用",
+      "diff.r1.plain": "不管",
+      "diff.r1.ours": "整屏图层遮蔽，鼠标与键盘都停在遮蔽层",
+      "diff.r2.d": "专注中新开的分心应用",
+      "diff.r2.plain": "不管",
+      "diff.r2.ours": "合成器层面直接关闭，并发送通知",
+      "diff.r3.d": "多显示器",
+      "diff.r3.plain": "不区分",
+      "diff.r3.ours": "每块屏幕独立检测，只遮蔽出现违规应用的屏幕",
+      "diff.r4.d": "白名单",
+      "diff.r4.plain": "无",
+      "diff.r4.ours": "从正在运行的窗口中挑选，按会话生效，可选 2 分钟临时放行",
+      "diff.r5.d": "会话规则",
+      "diff.r5.plain": "固定",
+      "diff.r5.ours": "是否允许暂停、专注时长、是否允许提前结束都可配置",
+      "diff.r6.d": "专注时到底用了什么",
+      "diff.r6.plain": "无",
+      "diff.r6.ours": "记录各应用前台时长并在统计页排名",
+      "diff.r7.d": "数据归属",
+      "diff.r7.plain": "各自为政",
+      "diff.r7.ours": "与桌面版共用 ~/.focusmust/history.db，文件保持 0700 / 0600",
+      "mock.hide": "明白",
       "hero.repoBtn": "插件仓库 (GitHub)",
       "hero.macBtn": "返回 macOS 主页",
       "hero.fine": "插件 ID: io.github.cretu.focus-must · MIT 开源 · 共享 ~/.focusmust/history.db",
@@ -629,7 +722,34 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "nav.install": "Install & CLI",
       "hero.pill": "Native Omarchy Shell Plugin · Hyprland + Quickshell",
       "hero.title": "Bring Focus Must to<br/>the <em>Omarchy</em> desktop",
-      "hero.lead": "Built natively for the Omarchy bar and Hyprland: live bar timer, per-display layer shields, compositor-level blocking for newly launched apps, and a user-controlled temporary pass policy.",
+      "hero.lead": "More than a countdown — it enforces the plan you wrote: any display showing a non-whitelisted app is fully shielded (pointer and keyboard stop at the shield), newly launched blocked apps are closed, and the apps that actually filled your sessions are ranked.",
+      "diff.title": "How it differs from a plain Pomodoro timer",
+      "diff.lead": "Most bar timers only count down. Focus Must enforces the plan you wrote.",
+      "diff.col.what": "Situation",
+      "diff.col.plain": "Plain timer",
+      "diff.col.ours": "Focus Must",
+      "diff.r1.d": "Distracting app already on screen",
+      "diff.r1.plain": "Ignored",
+      "diff.r1.ours": "The whole display is shielded; pointer and keyboard stop at the shield",
+      "diff.r2.d": "Distracting app launched mid-session",
+      "diff.r2.plain": "Ignored",
+      "diff.r2.ours": "Closed at the compositor level, with a notification",
+      "diff.r3.d": "Multiple displays",
+      "diff.r3.plain": "Not considered",
+      "diff.r3.ours": "Every display is checked independently; only screens with blocked apps are shielded",
+      "diff.r4.d": "Whitelist",
+      "diff.r4.plain": "None",
+      "diff.r4.ours": "Picked from your running windows, per session, with an optional 2-minute pass",
+      "diff.r5.d": "Session rules",
+      "diff.r5.plain": "Fixed",
+      "diff.r5.ours": "Pausing, session length, and early ending are all yours to allow or lock",
+      "diff.r6.d": "What you actually used",
+      "diff.r6.plain": "None",
+      "diff.r6.ours": "Per-app foreground time is recorded and ranked in Analytics",
+      "diff.r7.d": "Your data",
+      "diff.r7.plain": "App-specific",
+      "diff.r7.ours": "Shares ~/.focusmust/history.db with the desktop app; files stay 0700 / 0600",
+      "mock.hide": "Got it",
       "hero.repoBtn": "Plugin Repository",
       "hero.macBtn": "macOS App Home",
       "hero.fine": "Plugin ID: io.github.cretu.focus-must · MIT License · Shares ~/.focusmust/history.db",

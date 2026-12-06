@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.cretu.focus-must",
   "name": "Focus Must",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Cretu",
   "license": "MIT",
-  "description": "Intentional focus timer, app whitelist blocker, break timer, session history, and analytics for Omarchy.",
+  "description": "Focus timer that enforces your app whitelist: it shields displays showing blocked apps, closes newly launched ones, and ranks what you actually used.",
   "kinds": [
     "service",
     "bar-widget"
@@ -16,7 +16,7 @@
   },
   "barWidget": {
     "displayName": "Focus Must",
-    "description": "Plan tasks, whitelist apps, block distractions, track breaks, and view focus analytics.",
+    "description": "Plan tasks, whitelist apps, shield and block distractions, track breaks, and see which apps filled your focus sessions.",
     "category": "Tools",
     "aliases": [
       "focus",

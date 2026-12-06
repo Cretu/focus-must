@@ -25,6 +25,20 @@ Part of the [Focus Must](https://github.com/Cretu/focus-must) project ([Product 
 - **Local-First Storage**: Shares `~/.focusmust/history.db` (SQLite) with the Focus Must desktop app; plugin settings and active session state live in `~/.focusmust/omarchy-settings.json` and `~/.focusmust/omarchy-session.json`. Per-app focus usage lives in the plugin's own `~/.focusmust/omarchy-usage.db`, so the shared history schema is never touched.
 - **Private On-Disk Data**: The plugin keeps `~/.focusmust/` at mode `0700` and its data files (including SQLite `-wal` / `-shm` / `-journal` sidecars) at mode `0600`, tightening pre-existing files on every run. JSON writes are atomic and go through unique `0600` temporary files, and the helper process runs with `umask 077`. Storage **fails closed**: before any read or write the helper verifies that the data directory and data files are real (not symlinks), owned by the current user, and private; if that boundary cannot be established it refuses to touch session data and returns a `storage_unavailable` error instead of writing through an unsafe path.
 
+## Why Focus Must
+
+Most bar timers only count down. Focus Must enforces the plan you wrote:
+
+| | Plain Pomodoro timers | Focus Must |
+|---|---|---|
+| Distracting app already on screen | Ignored | The whole display is covered by a layer shield; pointer and keyboard stop at the shield |
+| Distracting app launched mid-session | Ignored | Closed at the compositor level, with a notification |
+| Multiple displays | — | Every display is checked independently; only screens showing blocked apps are shielded |
+| Whitelist | — | Picked from your running windows, per session, with an optional 2-minute pass |
+| Session rules | Fixed | You decide whether pausing is allowed, the session length, and whether it may end early |
+| What you actually used | — | Per-app foreground time is recorded and ranked in Analytics |
+| Your data | App-specific | Shares `~/.focusmust/history.db` with the Focus Must desktop app; files stay `0700` / `0600` |
+
 ## Dependencies
 
 - **Omarchy Shell** (`Quickshell` + `Hyprland`)
