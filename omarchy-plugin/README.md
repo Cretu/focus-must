@@ -67,7 +67,8 @@ Local history and settings in `~/.focusmust/` are preserved on removal; delete `
 ```bash
 omarchy-shell shell toggle io.github.cretu.focus-must
 omarchy-shell io.github.cretu.focus-must status
-omarchy-shell io.github.cretu.focus-must start "Write release notes" "foot,code" 45
+omarchy-shell io.github.cretu.focus-must start "Write release notes" "foot,code"
+omarchy-shell io.github.cretu.focus-must startTimed "Write release notes" "foot,code" 45
 omarchy-shell io.github.cretu.focus-must pause
 omarchy-shell io.github.cretu.focus-must resume
 omarchy-shell io.github.cretu.focus-must stop
@@ -75,7 +76,7 @@ omarchy-shell io.github.cretu.focus-must startBreak 5
 omarchy-shell io.github.cretu.focus-must endBreak
 ```
 
-`start` takes an optional third argument: the session length in minutes (`0` or omitted uses the saved default). `pause` answers `pause_disabled` when pausing is turned off, and `stop` answers `early_end_locked` while early ending is disabled and the target length has not been reached.
+`start` uses the saved default length; `startTimed` takes the length in minutes as a third argument (`0` uses the saved default). `pause` answers `pause_disabled` when pausing is turned off, and `stop` answers `early_end_locked` while early ending is disabled and the target length has not been reached.
 
 Diagnostics (read-only): `omarchy-shell io.github.cretu.focus-must debug` prints what the shield would currently cover per display — screens, active/special workspaces, blocked apps, whitelist state, and every parsed toplevel.
 

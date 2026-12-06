@@ -187,6 +187,15 @@ Panel {
     settingsWhitelistDraft = Model.toggleArrayItem(settingsWhitelistDraft, appId)
   }
 
+  function startWithLength(task, whitelistCsv, minutes) {
+    if (!focusService) return "unavailable"
+    var list = String(whitelistCsv || "").trim()
+      ? String(whitelistCsv).split(",").map(function(s) { return s.trim() }).filter(function(s) { return s.length > 0 })
+      : focusService.defaultWhitelist.slice()
+    var target = Number(minutes) > 0 ? Number(minutes) : focusService.focusDurationMinutes
+    return focusService.startFocus(task, list, target) ? "ok" : "invalid_task"
+  }
+
   function submitStartFocus() {
     if (!focusService) return
     var clean = Model.sanitizePlainText(taskDraft, 300)
@@ -327,13 +336,14 @@ Panel {
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
 
-    function start(task: string, whitelistCsv: string, minutes: int): string {
-      if (!root.focusService) return "unavailable"
-      var list = String(whitelistCsv || "").trim()
-        ? String(whitelistCsv).split(",").map(function(s) { return s.trim() }).filter(function(s) { return s.length > 0 })
-        : root.focusService.defaultWhitelist.slice()
-      var target = minutes > 0 ? minutes : root.focusService.focusDurationMinutes
-      return root.focusService.startFocus(task, list, target) ? "ok" : "invalid_task"
+    // Two arguments keep working: the saved default length applies.
+    function start(task: string, whitelistCsv: string): string {
+      return root.startWithLength(task, whitelistCsv, 0)
+    }
+
+    // Explicit session length in minutes; 0 falls back to the saved default.
+    function startTimed(task: string, whitelistCsv: string, minutes: int): string {
+      return root.startWithLength(task, whitelistCsv, minutes)
     }
 
     function pause(): string {
