@@ -459,6 +459,56 @@ class TestFocusMustPlugin(unittest.TestCase):
             self.assertEqual(json.loads(out)["error"], "storage_unavailable")
             self.assertIn("Do not lose me", target.read_text(encoding="utf-8"))
 
+    def test_damaged_session_and_settings_files_are_never_overwritten(self):
+        for name, damage in (
+            ("omarchy-session.json", "{not json"),
+            ("omarchy-session.json", ""),
+            ("omarchy-session.json", "[1, 2, 3]"),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                data_dir = home / ".focusmust"
+                data_dir.mkdir(mode=0o700)
+                target = data_dir / name
+                target.write_text(damage, encoding="utf-8")
+
+                loaded = run_storage(home, ["load"])
+                self.assertEqual(loaded["session"], {}, f"damaged session {damage!r} must not look empty-and-safe")
+                self.assertIsNotNone(loaded["errors"]["session"], f"damage {damage!r} must be reported")
+
+                code, out, _ = run_storage_raw(
+                    home, ["save-session"], {"focus_started_at": 1, "task_description": "Overwrite"}
+                )
+                self.assertNotEqual(code, 0, f"save-session must refuse to replace {damage!r}")
+                self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+                self.assertEqual(target.read_text(encoding="utf-8"), damage, "damaged file must survive")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            data_dir = home / ".focusmust"
+            data_dir.mkdir(mode=0o700)
+            settings = data_dir / "omarchy-settings.json"
+            settings.write_text("{broken", encoding="utf-8")
+
+            loaded = run_storage(home, ["load"])
+            self.assertIsNotNone(loaded["errors"]["settings"])
+            self.assertEqual(loaded["settings"]["default_whitelist"], [])
+
+            code, out, _ = run_storage_raw(
+                home, ["save-settings"], {"default_whitelist": ["foot"]}
+            )
+            self.assertNotEqual(code, 0, "save-settings must refuse to replace a damaged file")
+            self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+            self.assertEqual(settings.read_text(encoding="utf-8"), "{broken")
+
+        # A healthy file still round-trips, so the guard is not over-eager.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            run_storage(home, ["save-session"], {"focus_started_at": 10, "task_description": "Fine"})
+            again = run_storage(home, ["save-session"], {"focus_started_at": 20, "task_description": "Updated"})
+            self.assertEqual(again["session"]["task_description"], "Updated")
+            self.assertEqual(run_storage(home, ["load"])["session"]["focus_started_at"], 20)
+
     def test_no_duplicate_signal_handlers_in_qml(self):
         for qml_name in ("Panel.qml", "Service.qml"):
             src = (PLUGIN_DIR / qml_name).read_text(encoding="utf-8")

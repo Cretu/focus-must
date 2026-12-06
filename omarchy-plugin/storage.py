@@ -193,6 +193,37 @@ def clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
 
 
 
+
+def _read_json_object(path: Path, label: str) -> dict[str, Any]:
+    """Read a JSON object file; an existing file that cannot be read or parsed is an error.
+
+    Returning an empty object for a damaged file would let the caller treat it as
+    "no session" and then overwrite it, so a damaged file must surface instead.
+    """
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except OSError as exc:
+        raise StorageError(f"cannot read {label} file {path}: {exc}") from exc
+    if raw.strip() == "":
+        raise StorageError(f"{label} file {path} is empty")
+    try:
+        parsed = json.loads(raw)
+    except ValueError as exc:
+        raise StorageError(f"{label} file {path} is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise StorageError(f"{label} file {path} is not a JSON object")
+    return parsed
+
+
+def _refuse_to_overwrite_unreadable(path: Path, label: str) -> None:
+    """Never replace a file we could not read; its contents may still matter."""
+    if not path.exists():
+        return
+    _read_json_object(path, label)
+
+
 def default_settings() -> dict[str, Any]:
     return {
         "default_whitelist": [],
@@ -226,35 +257,27 @@ def load_settings() -> dict[str, Any]:
     _secure_settings_files()
     defaults: dict[str, Any] = default_settings()
     if SETTINGS_PATH.exists():
-        try:
-            raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                return {
-                    "default_whitelist": clean_whitelist(raw.get("default_whitelist")),
-                    "break_reminder_minutes": clamp_int(
-                        raw.get("break_reminder_minutes"), 0, 0, 180
-                    ),
-                    "sound_alerts": bool(raw.get("sound_alerts", True)),
-                    "block_distractions": bool(raw.get("block_distractions", True)),
-                    "allow_temp_pass": bool(raw.get("allow_temp_pass", True)),
-                    "allow_pause": bool(raw.get("allow_pause", True)),
-                    "focus_duration_minutes": clamp_int(
-                        raw.get("focus_duration_minutes"), 0, 0, MAX_FOCUS_MINUTES
-                    ),
-                    "allow_early_end": bool(raw.get("allow_early_end", True)),
-                }
-        except (OSError, ValueError):
-            pass
+        raw = _read_json_object(SETTINGS_PATH, "settings")
+        return {
+            "default_whitelist": clean_whitelist(raw.get("default_whitelist")),
+            "break_reminder_minutes": clamp_int(
+                raw.get("break_reminder_minutes"), 0, 0, 180
+            ),
+            "sound_alerts": bool(raw.get("sound_alerts", True)),
+            "block_distractions": bool(raw.get("block_distractions", True)),
+            "allow_temp_pass": bool(raw.get("allow_temp_pass", True)),
+            "allow_pause": bool(raw.get("allow_pause", True)),
+            "focus_duration_minutes": clamp_int(
+                raw.get("focus_duration_minutes"), 0, 0, MAX_FOCUS_MINUTES
+            ),
+            "allow_early_end": bool(raw.get("allow_early_end", True)),
+        }
 
     if LEGACY_SETTINGS_PATH.exists():
-        try:
-            raw = json.loads(LEGACY_SETTINGS_PATH.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                defaults["break_reminder_minutes"] = clamp_int(
-                    raw.get("break_reminder_minutes"), 0, 0, 180
-                )
-        except (OSError, ValueError):
-            pass
+        raw = _read_json_object(LEGACY_SETTINGS_PATH, "settings")
+        defaults["break_reminder_minutes"] = clamp_int(
+            raw.get("break_reminder_minutes"), 0, 0, 180
+        )
 
     return defaults
 
@@ -262,6 +285,7 @@ def load_settings() -> dict[str, Any]:
 def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
     ensure_data_dir()
     _secure_settings_files()
+    _refuse_to_overwrite_unreadable(SETTINGS_PATH, "settings")
     cleaned = {
         "default_whitelist": clean_whitelist(payload.get("default_whitelist")),
         "break_reminder_minutes": clamp_int(
@@ -283,43 +307,40 @@ def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
 def load_session() -> dict[str, Any]:
     ensure_data_dir()
     _secure_session_file()
-    if not SESSION_PATH.exists():
+    raw = _read_json_object(SESSION_PATH, "session")
+    if not raw:
         return {}
-    try:
-        raw = json.loads(SESSION_PATH.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            return {}
-        now = int(time.time())
-        max_ts = now + 86400 * 7
-        focus_started_at = clamp_int(raw.get("focus_started_at"), 0, 0, max_ts)
-        paused = bool(raw.get("paused", False))
-        paused_at = clamp_int(raw.get("paused_at"), 0, 0, max_ts)
-        free_started_at = clamp_int(raw.get("free_activity_started_at"), 0, 0, max_ts)
-        free_end_at = clamp_int(raw.get("free_activity_end_at"), 0, 0, max_ts)
-        # Drop expired break sessions on load
-        if free_end_at > 0 and free_end_at <= now:
-            free_started_at = 0
-            free_end_at = 0
-        return {
-            "focus_started_at": focus_started_at,
-            "paused": paused if focus_started_at > 0 else False,
-            "paused_at": paused_at if (focus_started_at > 0 and paused) else 0,
-            "free_activity_started_at": free_started_at,
-            "free_activity_end_at": free_end_at,
-            "task_description": clean_str(raw.get("task_description"), 400),
-            "session_whitelist": clean_whitelist(raw.get("session_whitelist")),
-            "reminders_fired": clamp_int(raw.get("reminders_fired"), 0, 0, 1000),
-            "focus_target_minutes": clamp_int(
-                raw.get("focus_target_minutes"), 0, 0, MAX_FOCUS_MINUTES
-            ),
-        }
-    except (OSError, ValueError):
-        return {}
+
+    now = int(time.time())
+    max_ts = now + 86400 * 7
+    focus_started_at = clamp_int(raw.get("focus_started_at"), 0, 0, max_ts)
+    paused = bool(raw.get("paused", False))
+    paused_at = clamp_int(raw.get("paused_at"), 0, 0, max_ts)
+    free_started_at = clamp_int(raw.get("free_activity_started_at"), 0, 0, max_ts)
+    free_end_at = clamp_int(raw.get("free_activity_end_at"), 0, 0, max_ts)
+    # Drop expired break sessions on load
+    if free_end_at > 0 and free_end_at <= now:
+        free_started_at = 0
+        free_end_at = 0
+    return {
+        "focus_started_at": focus_started_at,
+        "paused": paused if focus_started_at > 0 else False,
+        "paused_at": paused_at if (focus_started_at > 0 and paused) else 0,
+        "free_activity_started_at": free_started_at,
+        "free_activity_end_at": free_end_at,
+        "task_description": clean_str(raw.get("task_description"), 400),
+        "session_whitelist": clean_whitelist(raw.get("session_whitelist")),
+        "reminders_fired": clamp_int(raw.get("reminders_fired"), 0, 0, 1000),
+        "focus_target_minutes": clamp_int(
+            raw.get("focus_target_minutes"), 0, 0, MAX_FOCUS_MINUTES
+        ),
+    }
 
 
 def save_session(payload: dict[str, Any]) -> dict[str, Any]:
     ensure_data_dir()
     _secure_session_file()
+    _refuse_to_overwrite_unreadable(SESSION_PATH, "session")
     now = int(time.time())
     max_ts = now + 86400 * 7
     cleaned = {
