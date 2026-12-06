@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
 import time
@@ -128,6 +129,63 @@ class TestFocusMustPlugin(unittest.TestCase):
             self.assertEqual(len(page1["items"]), 1)
             self.assertFalse(page1["has_more"])
             self.assertEqual(page1["items"][0]["task"], "Deep work")
+
+    def test_private_permissions_for_data_dir_and_files(self):
+        previous_umask = os.umask(0o022)  # common ambient umask must not leak
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                data_dir = home / ".focusmust"
+
+                # Pre-existing data created with loose permissions must be tightened.
+                data_dir.mkdir(mode=0o755)
+                (data_dir / "history.db").write_bytes(b"")
+                (data_dir / "omarchy-settings.json").write_text("{}", encoding="utf-8")
+                os.chmod(data_dir / "history.db", 0o644)
+                os.chmod(data_dir / "omarchy-settings.json", 0o644)
+
+                now = int(time.time())
+                run_storage(home, ["load"])
+                run_storage(
+                    home,
+                    ["save-settings"],
+                    {"default_whitelist": ["foot"], "allow_temp_pass": True},
+                )
+                run_storage(
+                    home,
+                    ["save-session"],
+                    {"focus_started_at": now - 60, "task_description": "Private task"},
+                )
+                run_storage(
+                    home,
+                    ["append-session"],
+                    {
+                        "session_type": "focus",
+                        "started_at": now - 600,
+                        "ended_at": now,
+                        "duration_secs": 600,
+                        "task": "Private task",
+                        "whitelist": ["foot"],
+                    },
+                )
+
+                self.assertEqual(
+                    stat.S_IMODE(data_dir.stat().st_mode) & 0o077, 0, "data dir must be private"
+                )
+                for entry in data_dir.iterdir():
+                    mode = stat.S_IMODE(entry.stat().st_mode)
+                    self.assertEqual(
+                        mode & 0o077, 0, f"{entry.name} must not be group/world accessible"
+                    )
+                    self.assertFalse(
+                        entry.name.endswith(".tmp"), f"temporary file {entry.name} left behind"
+                    )
+
+                # Atomic writes must not reuse a predictable fixed temp path.
+                self.assertFalse((data_dir / "omarchy-settings.tmp").exists())
+                self.assertFalse((data_dir / "omarchy-session.tmp").exists())
+        finally:
+            os.umask(previous_umask)
 
     def test_all_qml_text_elements_explicitly_set_plaintext(self):
         for qml_name in ("Panel.qml", "Service.qml"):

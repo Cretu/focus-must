@@ -54,8 +54,12 @@ Item {
   property var _closingAddresses: ({})
   // Track last non-self active appId for Settings diagnostics
   property string lastFrontmost: ""
+  // Current active/focused monitor name (for keyboard focus priming on shield)
+  property string activeMonitorName: ""
   // Reactive tick bumped whenever Hyprland monitor/workspace/toplevel state changes
   property int hyprRevision: 0
+  // Bumped when a blocked window receives focus so its monitor shield primes keyboard focus
+  property int shieldFocusPrimeTick: 0
 
   property int nowSecs: Math.floor(Date.now() / 1000)
 
@@ -228,16 +232,34 @@ Item {
     }
   }
 
+  function _extractToplevelInfo(t) {
+    if (!t) return null
+    var ipc = t.lastIpcObject || ({})
+    var wl = t.wayland || null
+    var appId = String((wl && wl.appId) ? wl.appId : (ipc.class || ipc.initialClass || "")).trim()
+    if (!appId) return null
+    var ws = t.workspace || ipc.workspace || null
+    var wsId = ws && ws.id !== undefined ? Number(ws.id) : -1
+    var wsName = ws && ws.name ? String(ws.name) : ""
+    return {
+      address: Model.normalizeHexAddress(t.address || ipc.address),
+      appId: appId,
+      workspaceId: wsId,
+      workspaceName: wsName,
+      mapped: ipc.mapped !== false,
+      hidden: ipc.hidden === true
+    }
+  }
+
   function refreshRunningApps() {
     Hyprland.refreshToplevels()
     var toplevels = Hyprland.toplevels ? Hyprland.toplevels.values : []
     var byKey = {}
     var ordered = []
     for (var i = 0; i < toplevels.length; i++) {
-      var t = toplevels[i]
-      var wl = t ? t.wayland : null
-      var appId = wl ? String(wl.appId || "").trim() : ""
-      if (!appId || Model.isAlwaysAllowedAppId(appId)) continue
+      var parsed = _extractToplevelInfo(toplevels[i])
+      if (!parsed || !parsed.appId || Model.isAlwaysAllowedAppId(parsed.appId)) continue
+      var appId = parsed.appId
       var key = Model.normalizeAppId(appId)
       if (byKey[key]) {
         byKey[key].windowCount += 1
@@ -261,7 +283,9 @@ Item {
     var toplevels = Hyprland.toplevels ? Hyprland.toplevels.values : []
     var next = ({})
     for (var i = 0; i < toplevels.length; i++) {
-      var addr = Model.normalizeHexAddress(toplevels[i] ? toplevels[i].address : "")
+      var t = toplevels[i]
+      var ipc = t ? (t.lastIpcObject || ({})) : ({})
+      var addr = Model.normalizeHexAddress(t ? (t.address || ipc.address) : "")
       if (addr) next[addr] = true
     }
     root._knownWindowAddresses = next
@@ -436,11 +460,10 @@ Item {
     if (!(targetWs >= 1)) return
     var toplevels = Hyprland.toplevels ? Hyprland.toplevels.values : []
     for (var i = 0; i < toplevels.length; i++) {
-      var t = toplevels[i]
-      if (!t || !t.wayland || !t.workspace) continue
-      if (String(t.workspace.name || "") !== "special:minimized") continue
-      if (Model.normalizeAppId(t.wayland.appId) !== normalizedAppId) continue
-      var addr = Model.normalizeHexAddress(t.address)
+      var info = _extractToplevelInfo(toplevels[i])
+      if (!info || info.workspaceName !== "special:minimized") continue
+      if (Model.normalizeAppId(info.appId) !== normalizedAppId) continue
+      var addr = info.address
       if (!addr) continue
       var target = "window = \"address:" + addr + "\""
       Hyprland.dispatch("hl.dsp.window.move({ workspace = \"" + targetWs + "\", " + target + " })")
@@ -497,25 +520,27 @@ Item {
     var monitor = _monitorForScreenName(screenName)
     if (!monitor) return []
 
-    var special = monitor.lastIpcObject ? monitor.lastIpcObject.specialWorkspace : null
+    var ipcMon = monitor.lastIpcObject || ({})
+    var special = ipcMon.specialWorkspace || null
     var specialName = special && special.name ? String(special.name) : ""
-    var activeWsId = monitor.activeWorkspace ? Number(monitor.activeWorkspace.id) : -1
+    var activeWs = monitor.activeWorkspace || ipcMon.activeWorkspace || null
+    var activeWsId = activeWs && activeWs.id !== undefined ? Number(activeWs.id) : -1
+    var activeWsName = activeWs && activeWs.name ? String(activeWs.name) : ""
 
     var toplevels = Hyprland.toplevels ? Hyprland.toplevels.values : []
     var normalized = []
     for (var i = 0; i < toplevels.length; i++) {
-      var t = toplevels[i]
-      if (!t || !t.wayland || !t.workspace) continue
-      normalized.push({
-        address: t.address,
-        appId: t.wayland.appId,
-        workspaceId: t.workspace.id,
-        workspaceName: t.workspace.name
-      })
+      var parsed = _extractToplevelInfo(toplevels[i])
+      if (!parsed) continue
+      normalized.push(parsed)
     }
 
     var blocked = Model.computeMonitorBlockedItems(
-      { activeWorkspaceId: activeWsId, specialWorkspaceName: specialName },
+      {
+        activeWorkspaceId: activeWsId,
+        activeWorkspaceName: activeWsName,
+        specialWorkspaceName: specialName
+      },
       normalized,
       _currentAllowOpts(),
       root._closingAddresses,
@@ -538,21 +563,23 @@ Item {
   function minimizeBlockedOnScreen(screenName) {
     var monitor = _monitorForScreenName(screenName)
     if (!monitor) return
-    var special = monitor.lastIpcObject ? monitor.lastIpcObject.specialWorkspace : null
+    var ipcMon = monitor.lastIpcObject || ({})
+    var special = ipcMon.specialWorkspace || null
     var specialName = special && special.name ? String(special.name) : ""
-    var activeWsId = monitor.activeWorkspace ? Number(monitor.activeWorkspace.id) : -1
+    var activeWs = monitor.activeWorkspace || ipcMon.activeWorkspace || null
+    var activeWsId = activeWs && activeWs.id !== undefined ? Number(activeWs.id) : -1
 
     var items = blockedAppsOnScreen(screenName, root.hyprRevision)
     for (var i = 0; i < items.length; i++) {
       var item = items[i]
-      if (!item.address) continue
+      if (!item.address || item.workspaceName === "special:minimized") continue
       var target = "window = \"address:" + item.address + "\""
       if (item.workspaceId >= 1) {
         Hyprland.dispatch("hl.dsp.window.tag({ tag = \"+omarchy-minimized-from-" + item.workspaceId + "\", " + target + " })")
       }
       Hyprland.dispatch("hl.dsp.window.move({ workspace = \"special:minimized\", follow = false, " + target + " })")
     }
-    if (specialName && specialName !== "special:minimized") {
+    if (specialName) {
       var shortSpecial = specialName.indexOf("special:") === 0 ? specialName.slice("special:".length) : specialName
       if (/^[A-Za-z0-9_-]+$/.test(shortSpecial)) {
         Hyprland.dispatch("hl.dsp.workspace.toggle_special(\"" + shortSpecial + "\")")
@@ -560,6 +587,7 @@ Item {
     } else if (activeWsId >= 1) {
       Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + activeWsId + "\" })")
     }
+    root.hyprRevision++
     hyprRefresh.restart()
   }
 
@@ -603,9 +631,14 @@ Item {
   function _evaluateToplevels() {
     var activeWl = ToplevelManager.activeToplevel
     var activeAppId = activeWl ? String(activeWl.appId || "").trim() : ""
+    var hyprActive = Hyprland.activeToplevel
+    var hyprActiveInfo = _extractToplevelInfo(hyprActive)
+    if (!activeAppId && hyprActiveInfo) activeAppId = hyprActiveInfo.appId
     if (activeAppId && !Model.isAlwaysAllowedAppId(activeAppId)) {
       root.lastFrontmost = activeAppId
     }
+    var focusedMon = Hyprland.focusedMonitor
+    root.activeMonitorName = focusedMon && focusedMon.name ? String(focusedMon.name) : ""
 
     if (root.isFocusing && !root.paused && root.blockDistractions) {
       var toplevels = Hyprland.toplevels ? Hyprland.toplevels.values : []
@@ -616,11 +649,10 @@ Item {
       var knownDirty = false
 
       for (var i = 0; i < toplevels.length; i++) {
-        var t = toplevels[i]
-        if (!t || !t.wayland) continue
-        var appId = String(t.wayland.appId || "").trim()
-        var addr = Model.normalizeHexAddress(t.address)
-        if (!addr || !appId) continue
+        var info = _extractToplevelInfo(toplevels[i])
+        if (!info || !info.address || !info.appId) continue
+        var addr = info.address
+        var appId = info.appId
 
         if (nextKnown[addr]) continue
 
@@ -638,7 +670,7 @@ Item {
           // App ignored WM_DELETE_WINDOW; fall back to minimizing & shielding
           nextKnown[addr] = true
           knownDirty = true
-          var wsId = t.workspace ? Number(t.workspace.id) : -1
+          var wsId = info.workspaceId
           var target = "window = \"address:" + addr + "\""
           if (wsId >= 1) {
             Hyprland.dispatch("hl.dsp.window.tag({ tag = \"+omarchy-minimized-from-" + wsId + "\", " + target + " })")
@@ -648,6 +680,11 @@ Item {
       }
 
       if (knownDirty) root._knownWindowAddresses = nextKnown
+
+      // If keyboard focus currently rests on a restricted window, ask the focused monitor's shield to prime focus
+      if (activeAppId && !Model.isAppAllowed(activeAppId, opts)) {
+        root.shieldFocusPrimeTick++
+      }
     }
 
     root.hyprRevision++
@@ -662,6 +699,10 @@ Item {
         root.lastFrontmost = activeAppId
       }
       if (root.isFocusing && !root.paused && root.blockDistractions) {
+        if (activeAppId && !Model.isAppAllowed(activeAppId, root._currentAllowOpts())) {
+          root.shieldFocusPrimeTick++
+        }
+        root.hyprRevision++
         hyprRefresh.restart()
       }
     }
@@ -686,6 +727,7 @@ Item {
             }
           }
         }
+        root.hyprRevision++
         hyprRefresh.restart()
       } else if (name === "closewindow") {
         var closedAddr = Model.normalizeHexAddress(event.data)
@@ -699,12 +741,20 @@ Item {
           delete nc[closedAddr]
           root._closingAddresses = nc
         }
+        root.hyprRevision++
         hyprRefresh.restart()
       } else if (
-        name === "fullscreen" || name === "movewindowv2" || name === "activewindowv2"
-        || name === "workspacev2" || name === "focusedmonv2" || name === "changefloatingmode"
+        name === "fullscreen" || name === "movewindow" || name === "movewindowv2"
+        || name === "activewindow" || name === "activewindowv2"
+        || name === "workspace" || name === "workspacev2"
+        || name === "focusedmon" || name === "focusedmonv2"
+        || name === "changefloatingmode"
         || name === "activespecial" || name === "activespecialv2"
+        || name === "moveworkspace" || name === "moveworkspacev2"
+        || name === "monitoradded" || name === "monitoraddedv2"
+        || name === "monitorremoved" || name === "monitorremovedv2"
       ) {
+        root.hyprRevision++
         hyprRefresh.restart()
       }
     }
@@ -712,7 +762,7 @@ Item {
 
   Timer {
     id: hyprRefresh
-    interval: 70
+    interval: 30
     repeat: false
     onTriggered: {
       Hyprland.refreshMonitors()
@@ -724,7 +774,7 @@ Item {
 
   Timer {
     id: hyprSettle
-    interval: 120
+    interval: 110
     repeat: false
     onTriggered: root._evaluateToplevels()
   }
@@ -749,8 +799,8 @@ Item {
         }
         if (expired) {
           root.tempAllows = activeTemp
-          root.hyprRevision++
         }
+        root._evaluateToplevels()
 
         var elapsed = Math.max(0, now - root.focusStartedAt)
         if (root.focusGoalMinutes > 0) {
@@ -798,6 +848,38 @@ Item {
       readonly property string screenName: modelData && modelData.name ? String(modelData.name) : ""
       readonly property var blockedItems: root.blockedAppsOnScreen(screenName, root.hyprRevision)
       readonly property bool panelOpenHere: !!(root.shell && root.shell.isPluginOpen("io.github.cretu.focus-must"))
+      property bool focusPrimed: false
+
+      Timer {
+        id: shieldFocusPrimeTimer
+        interval: 60
+        repeat: false
+        onTriggered: shieldWin.focusPrimed = false
+      }
+
+      function primeShieldFocus() {
+        if (!visible || panelOpenHere) return
+        if (root.activeMonitorName && screenName !== root.activeMonitorName) return
+        shieldWin.focusPrimed = true
+        shieldFocusPrimeTimer.restart()
+      }
+
+      onVisibleChanged: {
+        if (visible) Qt.callLater(primeShieldFocus)
+        else {
+          shieldFocusPrimeTimer.stop()
+          focusPrimed = false
+        }
+      }
+
+      Connections {
+        target: root
+        function onShieldFocusPrimeTickChanged() {
+          if (shieldWin.visible && !shieldWin.panelOpenHere) {
+            shieldWin.primeShieldFocus()
+          }
+        }
+      }
 
       screen: modelData
       visible: root.isFocusing
@@ -811,7 +893,9 @@ Item {
       exclusionMode: ExclusionMode.Normal
       WlrLayershell.namespace: "focus-must-shield"
       WlrLayershell.layer: panelOpenHere ? WlrLayer.Top : WlrLayer.Overlay
-      WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+      WlrLayershell.keyboardFocus: panelOpenHere
+        ? WlrKeyboardFocus.None
+        : (focusPrimed ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand)
 
       anchors {
         top: true
@@ -833,7 +917,17 @@ Item {
 
       Rectangle {
         anchors.fill: parent
-        color: Util.alpha(Commons.Color.background, 0.94)
+        color: Util.alpha(Commons.Color.background, 0.96)
+
+        // Capture all pointer events so nothing underneath can be clicked or scrolled.
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.AllButtons
+          hoverEnabled: true
+          preventStealing: true
+          onPressed: function(mouse) { mouse.accepted = true }
+          onWheel: function(wheel) { wheel.accepted = true }
+        }
 
         BorderSurface {
           id: shieldCard

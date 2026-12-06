@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import stat
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -25,13 +27,66 @@ SESSION_PATH = DATA_DIR / "omarchy-session.json"
 MAX_WHITELIST_ITEMS = 200
 MAX_STRING_LEN = 500
 
+# Session history and active task details are private to the user account.
+DATA_DIR_MODE = 0o700
+FILE_MODE = 0o600
+DB_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
+
+
+def _restrict(path: Path, mode: int) -> None:
+    """Best-effort chmod for paths we own; never touches symlinks or others' files."""
+    try:
+        st = path.lstat()
+    except OSError:
+        return
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+        return
+    if st.st_uid != os.getuid():
+        return
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+
 
 def ensure_data_dir() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _restrict(DATA_DIR, DATA_DIR_MODE)
+
+
+def _restrict_data_files() -> None:
+    """Restrict existing data files (including SQLite sidecars), not just new ones."""
+    for path in (DB_PATH, SETTINGS_PATH, LEGACY_SETTINGS_PATH, SESSION_PATH):
+        _restrict(path, FILE_MODE)
+    for suffix in DB_SIDECAR_SUFFIXES:
+        _restrict(Path(str(DB_PATH) + suffix), FILE_MODE)
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON atomically through a unique, private temporary file."""
+    ensure_data_dir()
+    data = json.dumps(payload, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=str(DATA_DIR), prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        _restrict(tmp, FILE_MODE)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    _restrict(path, FILE_MODE)
 
 
 def open_db() -> sqlite3.Connection:
     ensure_data_dir()
+    _restrict_data_files()
     conn = sqlite3.connect(str(DB_PATH), timeout=5.0)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute(
@@ -54,6 +109,8 @@ def open_db() -> sqlite3.Connection:
         "CREATE INDEX IF NOT EXISTS idx_sessions_type_started_at ON sessions(session_type, started_at DESC)"
     )
     conn.commit()
+    # WAL mode creates sidecar files lazily; restrict them as soon as they exist.
+    _restrict_data_files()
     return conn
 
 
@@ -134,9 +191,7 @@ def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
         "block_distractions": bool(payload.get("block_distractions", True)),
         "allow_temp_pass": bool(payload.get("allow_temp_pass", True)),
     }
-    tmp = SETTINGS_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cleaned, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, SETTINGS_PATH)
+    _atomic_write_json(SETTINGS_PATH, cleaned)
     return cleaned
 
 
@@ -190,9 +245,7 @@ def save_session(payload: dict[str, Any]) -> dict[str, Any]:
         "session_whitelist": clean_whitelist(payload.get("session_whitelist")),
         "reminders_fired": clamp_int(payload.get("reminders_fired"), 0, 0, 1000),
     }
-    tmp = SESSION_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cleaned, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, SESSION_PATH)
+    _atomic_write_json(SESSION_PATH, cleaned)
     return cleaned
 
 
@@ -350,6 +403,9 @@ def main() -> int:
     if len(sys.argv) < 2:
         print(json.dumps({"error": "missing command"}))
         return 1
+
+    # Every file this helper creates (SQLite sidecars, temp files) must stay private.
+    os.umask(0o077)
 
     cmd = sys.argv[1]
     try:

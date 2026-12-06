@@ -42,7 +42,10 @@ assert.equal(
 // 2. App whitelist & blocking logic
 assert.equal(M.isAlwaysAllowedAppId(""), true);
 assert.equal(M.isAlwaysAllowedAppId("quickshell"), true);
-assert.equal(M.isAlwaysAllowedAppId("org.omarchy.menu"), true);
+assert.equal(M.isAlwaysAllowedAppId("polkit-gnome-authentication-agent-1"), true);
+assert.equal(M.isAlwaysAllowedAppId("xdg-desktop-portal-gtk"), true);
+assert.equal(M.isAlwaysAllowedAppId("org.omarchy.terminal"), false, "Omarchy user terminal must be whitelist-controllable");
+assert.equal(M.isAlwaysAllowedAppId("org.omarchy.pi"), false, "Omarchy agent apps must be whitelist-controllable");
 assert.equal(M.isAlwaysAllowedAppId("google-chrome"), false);
 
 const focusOpts = {
@@ -151,5 +154,25 @@ const specialOverlayBlocked = M.computeMonitorBlockedItems(
 );
 assert.equal(specialOverlayBlocked.length, 1, "special workspace covering monitor detects spotify");
 assert.equal(specialOverlayBlocked[0].appId, "spotify");
+
+const minimizedOpenBlocked = M.computeMonitorBlockedItems(
+  { activeWorkspaceId: 1, specialWorkspaceName: "special:minimized" },
+  toplevels,
+  focusOpts,
+  {},
+  5000
+);
+assert.equal(minimizedOpenBlocked.length, 1, "visible special:minimized workspace catches discord");
+assert.equal(minimizedOpenBlocked[0].appId, "discord");
+
+const underlayBlocked = M.computeMonitorBlockedItems(
+  { activeWorkspaceId: 11, specialWorkspaceName: "special:empty" },
+  toplevels,
+  { ...focusOpts, sessionWhitelist: ["code", "steam"] },
+  {},
+  5000
+);
+assert.equal(underlayBlocked.length, 1, "active normal workspace behind special workspace is still checked");
+assert.equal(underlayBlocked[0].appId, "google-chrome");
 
 console.log("test_model.mjs: all assertions passed");

@@ -416,7 +416,7 @@ footer { border-top: 1px solid var(--border); padding: 38px 0 46px; }
       <div class="feat">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
         <h3 data-i18n="feat.1.t">多屏幕独立图层遮蔽</h3>
-        <p data-i18n="feat.1.d">按每块显示器当前激活的工作区（含特殊工作区）独立检测，仅遮蔽显示非白名单应用的屏幕，不抢占白名单屏幕焦点。</p>
+        <p data-i18n="feat.1.d">按每块显示器当前激活的工作区（含特殊工作区）独立检测，仅遮蔽显示非白名单应用的屏幕；遮蔽层全屏捕获鼠标与键盘输入，不抢占白名单屏幕焦点。</p>
       </div>
       <div class="feat">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="M15 9l-6 6M9 9l6 6"/></svg></div>
@@ -491,6 +491,7 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
           <li><strong>~/.focusmust/history.db</strong> — <span data-i18n="docs.file1">专注与休息会话记录（与桌面版一致）</span></li>
           <li><strong>~/.focusmust/omarchy-settings.json</strong> — <span data-i18n="docs.file2">默认白名单、休息提醒、拦截与临时开启开关</span></li>
           <li><strong>~/.focusmust/omarchy-session.json</strong> — <span data-i18n="docs.file3">进行中会话断点状态（Shell 重启不丢计时）</span></li>
+          <li><strong>0700 / 0600</strong> — <span data-i18n="docs.file4">目录与数据文件（含 SQLite 边车文件）仅当前用户可读写，JSON 原子写入使用唯一私有临时文件</span></li>
         </ul>
       </div>
     </div>
@@ -564,7 +565,7 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "feat.title": "为 Hyprland 多屏工作流打造",
       "feat.sub": "不只是简单提醒，而是从窗口合成器到状态栏的完整闭环。",
       "feat.1.t": "多屏幕独立图层遮蔽",
-      "feat.1.d": "按每块显示器当前激活的工作区（含特殊工作区）独立检测，仅遮蔽显示非白名单应用的屏幕，不抢占白名单屏幕焦点。",
+      "feat.1.d": "按每块显示器当前激活的工作区（含特殊工作区）独立检测，仅遮蔽显示非白名单应用的屏幕；遮蔽层全屏捕获鼠标与键盘输入，不抢占白名单屏幕焦点。",
       "feat.2.t": "新开应用系统级阻止",
       "feat.2.d": "监听 Hyprland openwindow 事件，专注期间新打开的非白名单窗口会直接关闭阻止，并发送桌面通知提示。",
       "feat.3.t": "可配置的临时开启开关",
@@ -589,6 +590,7 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "docs.file1": "专注与休息会话记录（与桌面版一致）",
       "docs.file2": "默认白名单、休息提醒、拦截与临时开启开关",
       "docs.file3": "进行中会话断点状态（Shell 重启不丢计时）",
+      "docs.file4": "目录与数据文件（含 SQLite 边车文件）仅当前用户可读写，JSON 原子写入使用唯一私有临时文件",
       "oss.title": "独立仓库与主仓库同步开源",
       "oss.p": "插件可作为独立 Omarchy 插件仓库直接安装，同时源码同步收录在 Focus Must 主仓库的 omarchy-plugin 目录中，均采用 MIT 许可证。",
       "oss.pluginRepo": "打开插件仓库",
@@ -625,7 +627,7 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "feat.title": "Built for multi-monitor Hyprland",
       "feat.sub": "More than a passive timer — end-to-end enforcement across displays and launches.",
       "feat.1.t": "Per-display layer shield",
-      "feat.1.d": "Checks each monitor's active workspace independently (including special workspaces) and covers only screens showing non-whitelisted foreground apps.",
+      "feat.1.d": "Checks each monitor's active workspace independently (including special workspaces) and covers only screens showing non-whitelisted foreground apps; the shield captures all pointer and keyboard input without stealing focus from whitelisted screens.",
       "feat.2.t": "System-level launch blocking",
       "feat.2.d": "Listens to Hyprland openwindow events and immediately closes newly opened non-whitelisted windows with a clean desktop notification.",
       "feat.3.t": "Configurable temporary pass",
@@ -650,6 +652,7 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "docs.file1": "Focus and break session records (shared with desktop app)",
       "docs.file2": "Default whitelist, break reminder, blocking & temp pass settings",
       "docs.file3": "Active session state for shell reload/restart resilience",
+      "docs.file4": "Directory and data files (including SQLite sidecars) are readable and writable only by your user; JSON writes are atomic through unique private temp files",
       "oss.title": "Open source standalone & in-repo",
       "oss.p": "Available as a standalone installable Omarchy plugin repository and mirrored inside Focus Must under omarchy-plugin/, both MIT-licensed.",
       "oss.pluginRepo": "Open Plugin Repo",

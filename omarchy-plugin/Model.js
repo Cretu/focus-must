@@ -5,9 +5,10 @@ var MAX_BREAK_MINUTES = 480;
 var TEMP_ALLOW_SECONDS = 120;
 var NOTIFY_THROTTLE_SECS = 20;
 
-// System/compositor apps that should never be blocked during focus.
+// System/compositor auth & portal helpers that should never be blocked during focus.
+// Note: Omarchy user apps/terminals (org.omarchy.terminal, org.omarchy.pi, etc.)
+// also use the org.omarchy.* prefix, so they must remain controllable by the whitelist.
 var SYSTEM_ALLOWED_PREFIXES = [
-  "org.omarchy.",
   "xdg-desktop-portal",
   "polkit"
 ];
@@ -215,14 +216,16 @@ function parseOpenWindowEvent(data) {
 }
 
 // Returns foreground non-whitelisted windows visible on a specific monitor.
-// `monitorState`: { activeWorkspaceId, specialWorkspaceName }
-// `toplevels`: [{ address, appId, workspaceId, workspaceName }]
+// `monitorState`: { activeWorkspaceId, activeWorkspaceName, specialWorkspaceName }
+// `toplevels`: [{ address, appId, workspaceId, workspaceName, mapped, hidden }]
 function computeMonitorBlockedItems(monitorState, toplevels, allowOpts, closingAddresses, nowMs) {
   if (!monitorState || !Array.isArray(toplevels)) return [];
   var specialName = String(monitorState.specialWorkspaceName || "");
   var activeWsId = Number(monitorState.activeWorkspaceId || -1);
-  var useSpecial = specialName !== "" && specialName !== "special:minimized";
-  if (!useSpecial && !(activeWsId >= 1)) return [];
+  var activeWsName = String(monitorState.activeWorkspaceName || "");
+  var hasSpecial = specialName !== "";
+  var hasActiveWs = activeWsId >= 1 || (activeWsName !== "" && activeWsName !== "special:minimized");
+  if (!hasSpecial && !hasActiveWs) return [];
 
   var closing = closingAddresses || {};
   var now = Number(nowMs || 0);
@@ -230,23 +233,29 @@ function computeMonitorBlockedItems(monitorState, toplevels, allowOpts, closingA
   for (var i = 0; i < toplevels.length; i++) {
     var t = toplevels[i];
     if (!t) continue;
+    if (t.mapped === false || t.hidden === true) continue;
     var appId = String(t.appId || "").trim();
     if (!appId) continue;
     var addr = normalizeHexAddress(t.address);
     if (addr && closing[addr] && (now - Number(closing[addr])) < 1500) continue;
 
     var wsName = String(t.workspaceName || "");
-    if (wsName === "special:minimized") continue;
-    var visibleOnMonitor = useSpecial
-      ? (wsName === specialName)
-      : (Number(t.workspaceId || -1) === activeWsId);
-    if (!visibleOnMonitor) continue;
+    var wsId = Number(t.workspaceId || -1);
+
+    // Only ignore special:minimized when that special workspace is closed on this monitor.
+    if (wsName === "special:minimized" && specialName !== "special:minimized") continue;
+
+    var visibleInSpecial = hasSpecial && wsName === specialName;
+    var visibleInActive = hasActiveWs
+      && wsName !== "special:minimized"
+      && ((activeWsId >= 1 && wsId === activeWsId) || (activeWsName !== "" && wsName === activeWsName));
+    if (!visibleInSpecial && !visibleInActive) continue;
 
     if (!isAppAllowed(appId, allowOpts)) {
       out.push({
         address: addr,
         appId: appId,
-        workspaceId: Number(t.workspaceId || -1),
+        workspaceId: wsId,
         workspaceName: wsName
       });
     }
