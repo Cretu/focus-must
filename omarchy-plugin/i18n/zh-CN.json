@@ -72,6 +72,7 @@
   },
   "planning.startBreak": "开始休息",
   "planning.startFocus": "开始专注",
+  "planning.storageBlocked": "存储无法读取，已保存的会话保持不动。请先修复存储并重载 shell（或执行 reloadStorage），再开始新的专注。",
   "planning.takeBreak": "休息一下",
   "planning.taskPlaceholder": "描述你接下来要完成的任务…",
   "planning.taskRequired": "先写下要做的事，再开始专注。",

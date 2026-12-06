@@ -73,6 +73,7 @@
   },
   "planning.startBreak": "Start break",
   "planning.startFocus": "Start Focus",
+  "planning.storageBlocked": "Storage could not be read, so your saved session is preserved. Fix storage and reload the shell (or run reloadStorage) before starting a session.",
   "planning.takeBreak": "Take a break",
   "planning.taskPlaceholder": "Describe the task you are about to complete…",
   "planning.taskRequired": "Write down your task before starting a focus session.",

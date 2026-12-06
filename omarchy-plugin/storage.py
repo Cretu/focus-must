@@ -86,24 +86,35 @@ def ensure_data_dir() -> None:
     _secure_existing(DATA_DIR, DATA_DIR_MODE, directory=True)
 
 
-def _restrict_data_files() -> None:
-    """Restrict and verify existing data files, including SQLite sidecars."""
-    for path in (DB_PATH, USAGE_DB_PATH, SETTINGS_PATH, LEGACY_SETTINGS_PATH, SESSION_PATH):
-        _secure_existing(path, FILE_MODE, directory=False)
-    for base in (DB_PATH, USAGE_DB_PATH):
-        for suffix in DB_SIDECAR_SUFFIXES:
-            _secure_existing(Path(str(base) + suffix), FILE_MODE, directory=False)
+def _secure_db_files(base: Path) -> None:
+    """Verify a SQLite database and its sidecars before it is opened or written."""
+    _secure_existing(base, FILE_MODE, directory=False)
+    for suffix in DB_SIDECAR_SUFFIXES:
+        _secure_existing(Path(str(base) + suffix), FILE_MODE, directory=False)
+
+
+def _secure_settings_files() -> None:
+    _secure_existing(SETTINGS_PATH, FILE_MODE, directory=False)
+    _secure_existing(LEGACY_SETTINGS_PATH, FILE_MODE, directory=False)
+
+
+def _secure_session_file() -> None:
+    _secure_existing(SESSION_PATH, FILE_MODE, directory=False)
 
 
 def ensure_storage_boundary() -> None:
-    """Gate every read and write: the directory and data files must be private."""
+    """Gate every read and write: the data directory itself must be private.
+
+    Individual files are verified by the accessor that touches them, so an
+    unreadable usage database can never stop a valid saved session from being
+    restored, while no file is ever read or written through an unsafe path.
+    """
     ensure_data_dir()
-    _restrict_data_files()
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     """Write JSON atomically through a unique, private temporary file."""
-    ensure_storage_boundary()
+    ensure_data_dir()
     data = json.dumps(payload, indent=2) + "\n"
     fd, tmp_name = tempfile.mkstemp(dir=str(DATA_DIR), prefix=path.name + ".", suffix=".tmp")
     tmp = Path(tmp_name)
@@ -124,7 +135,8 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def open_db() -> sqlite3.Connection:
-    ensure_storage_boundary()
+    ensure_data_dir()
+    _secure_db_files(DB_PATH)
     conn = sqlite3.connect(str(DB_PATH), timeout=5.0)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute(
@@ -147,8 +159,8 @@ def open_db() -> sqlite3.Connection:
         "CREATE INDEX IF NOT EXISTS idx_sessions_type_started_at ON sessions(session_type, started_at DESC)"
     )
     conn.commit()
-    # WAL mode creates sidecar files lazily; restrict them as soon as they exist.
-    _restrict_data_files()
+    # WAL mode creates sidecar files lazily; secure them as soon as they exist.
+    _secure_db_files(DB_PATH)
     return conn
 
 
@@ -180,9 +192,9 @@ def clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, n))
 
 
-def load_settings() -> dict[str, Any]:
-    ensure_storage_boundary()
-    defaults: dict[str, Any] = {
+
+def default_settings() -> dict[str, Any]:
+    return {
         "default_whitelist": [],
         "break_reminder_minutes": 0,
         "sound_alerts": True,
@@ -192,6 +204,27 @@ def load_settings() -> dict[str, Any]:
         "focus_duration_minutes": 0,
         "allow_early_end": True,
     }
+
+
+def empty_analytics() -> dict[str, Any]:
+    return {
+        "summary": {
+            "total_focus_secs": 0,
+            "total_break_secs": 0,
+            "total_sessions": 0,
+            "focus_sessions": 0,
+            "break_sessions": 0,
+        },
+        "daily_trend": [],
+        "focus_hour_distribution": [],
+        "app_ranking": {"items": [], "total_seconds": 0},
+    }
+
+
+def load_settings() -> dict[str, Any]:
+    ensure_data_dir()
+    _secure_settings_files()
+    defaults: dict[str, Any] = default_settings()
     if SETTINGS_PATH.exists():
         try:
             raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
@@ -227,7 +260,8 @@ def load_settings() -> dict[str, Any]:
 
 
 def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
-    ensure_storage_boundary()
+    ensure_data_dir()
+    _secure_settings_files()
     cleaned = {
         "default_whitelist": clean_whitelist(payload.get("default_whitelist")),
         "break_reminder_minutes": clamp_int(
@@ -247,7 +281,8 @@ def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_session() -> dict[str, Any]:
-    ensure_storage_boundary()
+    ensure_data_dir()
+    _secure_session_file()
     if not SESSION_PATH.exists():
         return {}
     try:
@@ -283,7 +318,8 @@ def load_session() -> dict[str, Any]:
 
 
 def save_session(payload: dict[str, Any]) -> dict[str, Any]:
-    ensure_storage_boundary()
+    ensure_data_dir()
+    _secure_session_file()
     now = int(time.time())
     max_ts = now + 86400 * 7
     cleaned = {
@@ -453,7 +489,8 @@ def append_session(conn: sqlite3.Connection, payload: dict[str, Any]) -> bool:
 
 def open_usage_db() -> sqlite3.Connection:
     """Open the plugin's own usage database (never the shared history schema)."""
-    ensure_storage_boundary()
+    ensure_data_dir()
+    _secure_db_files(USAGE_DB_PATH)
     conn = sqlite3.connect(str(USAGE_DB_PATH), timeout=5.0)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute(
@@ -468,7 +505,7 @@ def open_usage_db() -> sqlite3.Connection:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_app_usage_app ON app_usage(app_id)")
     conn.commit()
-    _restrict_data_files()
+    _secure_db_files(USAGE_DB_PATH)
     return conn
 
 
@@ -539,19 +576,20 @@ def load_app_ranking(
     }
 
 
-def safe_app_ranking(limit: int = APP_RANKING_LIMIT, days: int = 0) -> dict[str, Any]:
-    """Ranking for read commands; a broken usage database must not hide history."""
+def safe_app_ranking(
+    limit: int = APP_RANKING_LIMIT, days: int = 0
+) -> tuple[dict[str, Any], str | None]:
+    """Ranking plus an error string; an unreadable usage database is not fatal."""
     try:
         conn = open_usage_db()
-    except (StorageError, sqlite3.Error):
-        raise
+    except (StorageError, sqlite3.Error, OSError) as exc:
+        return {"items": [], "total_seconds": 0}, str(exc)
     try:
-        return load_app_ranking(conn, limit, days)
-    except sqlite3.Error:
-        return {"items": [], "total_seconds": 0}
+        return load_app_ranking(conn, limit, days), None
+    except sqlite3.Error as exc:
+        return {"items": [], "total_seconds": 0}, str(exc)
     finally:
         conn.close()
-
 
 def read_stdin_json() -> dict[str, Any]:
     raw = sys.stdin.read()
@@ -583,18 +621,51 @@ def main() -> int:
 
     try:
         if cmd == "load":
-            conn = open_db()
+            # Settings and the saved session are restored independently: an
+            # unreadable usage or history database must never hide a valid
+            # session, and the caller is told exactly which part failed.
+            errors: dict[str, str | None] = {
+                "settings": None,
+                "session": None,
+                "history": None,
+                "usage": None,
+            }
+
             try:
-                analytics = load_analytics(conn)
-                analytics["app_ranking"] = safe_app_ranking()
-                out = {
-                    "settings": load_settings(),
-                    "session": load_session(),
-                    "history": load_history_page(conn, 0, 50),
-                    "analytics": analytics,
-                }
-            finally:
-                conn.close()
+                settings = load_settings()
+            except (StorageError, OSError, ValueError) as exc:
+                settings = default_settings()
+                errors["settings"] = str(exc)
+
+            try:
+                session = load_session()
+            except (StorageError, OSError, ValueError) as exc:
+                session = {}
+                errors["session"] = str(exc)
+
+            history = {"items": [], "has_more": False}
+            analytics = empty_analytics()
+            try:
+                conn = open_db()
+                try:
+                    history = load_history_page(conn, 0, 50)
+                    analytics = load_analytics(conn)
+                finally:
+                    conn.close()
+            except (StorageError, sqlite3.Error, OSError) as exc:
+                errors["history"] = str(exc)
+
+            ranking, ranking_error = safe_app_ranking()
+            analytics["app_ranking"] = ranking
+            errors["usage"] = ranking_error
+
+            out = {
+                "settings": settings,
+                "session": session,
+                "history": history,
+                "analytics": analytics,
+                "errors": errors,
+            }
             print(json.dumps(out))
             return 0
 
@@ -616,7 +687,8 @@ def main() -> int:
             try:
                 recorded = append_session(conn, payload)
                 analytics = load_analytics(conn)
-                analytics["app_ranking"] = safe_app_ranking()
+                ranking, ranking_error = safe_app_ranking()
+                analytics["app_ranking"] = ranking
                 out = {
                     "ok": True,
                     "recorded": recorded,
@@ -669,7 +741,9 @@ def main() -> int:
             conn = open_db()
             try:
                 out = load_analytics(conn)
-                out["app_ranking"] = safe_app_ranking()
+                ranking, ranking_error = safe_app_ranking()
+                out["app_ranking"] = ranking
+                out["usage_error"] = ranking_error
             finally:
                 conn.close()
             print(json.dumps(out))

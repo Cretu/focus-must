@@ -363,20 +363,6 @@ class TestFocusMustPlugin(unittest.TestCase):
             # Nothing may have been written through the unsafe path.
             self.assertEqual(list(shared.iterdir()), [])
 
-        # A data file that is a symlink must be refused as well.
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            data_dir = home / ".focusmust"
-            data_dir.mkdir(mode=0o700)
-            elsewhere = home / "elsewhere.db"
-            elsewhere.write_bytes(b"")
-            (data_dir / "history.db").symlink_to(elsewhere)
-
-            code, out, err = run_storage_raw(home, ["load"])
-            self.assertNotEqual(code, 0, "symlinked history.db must be refused")
-            self.assertIn("storage", err.lower())
-            self.assertEqual(json.loads(out)["error"], "storage_unavailable")
-
         # A data path that is not a directory must be refused.
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
@@ -384,6 +370,94 @@ class TestFocusMustPlugin(unittest.TestCase):
             code, out, _ = run_storage_raw(home, ["load"])
             self.assertNotEqual(code, 0)
             self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+
+    def test_unreadable_history_db_does_not_block_session_restore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            now = int(time.time())
+            run_storage(
+                home,
+                ["save-session"],
+                {"focus_started_at": now - 300, "task_description": "Keep me", "focus_target_minutes": 45},
+            )
+
+            data_dir = home / ".focusmust"
+            elsewhere = home / "elsewhere.db"
+            elsewhere.write_bytes(b"")
+            (data_dir / "history.db").symlink_to(elsewhere)
+
+            # The saved session must still come back, with the failure reported.
+            loaded = run_storage(home, ["load"])
+            self.assertEqual(loaded["session"]["task_description"], "Keep me")
+            self.assertEqual(loaded["session"]["focus_target_minutes"], 45)
+            self.assertIsNotNone(loaded["errors"]["history"])
+            self.assertIsNone(loaded["errors"]["session"])
+            self.assertEqual(loaded["history"]["items"], [])
+
+            # Commands that need the history database still refuse it.
+            for args in (["analytics"], ["history-page", "0", "10"], ["append-session"]):
+                code, out, _ = run_storage_raw(
+                    home, args, {"session_type": "focus", "started_at": now - 60, "ended_at": now, "duration_secs": 60}
+                    if args[0] == "append-session" else None
+                )
+                self.assertNotEqual(code, 0, f"{args} must refuse a symlinked history.db")
+                self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+
+    def test_unreadable_usage_db_does_not_block_session_restore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            now = int(time.time())
+            run_storage(
+                home,
+                ["save-session"],
+                {"focus_started_at": now - 120, "task_description": "Still here"},
+            )
+
+            data_dir = home / ".focusmust"
+            (data_dir / "omarchy-usage.db").symlink_to(home / "usage-elsewhere.db")
+
+            loaded = run_storage(home, ["load"])
+            self.assertEqual(loaded["session"]["task_description"], "Still here")
+            self.assertIsNone(loaded["errors"]["session"])
+            self.assertIsNotNone(loaded["errors"]["usage"])
+            self.assertEqual(loaded["analytics"]["app_ranking"]["items"], [])
+
+            # Session writes keep working; only usage commands refuse the unsafe file.
+            saved = run_storage(
+                home,
+                ["save-session"],
+                {"focus_started_at": now - 60, "task_description": "Updated"},
+            )
+            self.assertEqual(saved["session"]["task_description"], "Updated")
+
+            for args, payload in (
+                (["app-ranking", "5", "0"], None),
+                (["append-usage"], {"session_started_at": now - 60, "entries": [{"app_id": "foot", "seconds": 30}]}),
+            ):
+                code, out, _ = run_storage_raw(home, args, payload)
+                self.assertNotEqual(code, 0, f"{args} must refuse a symlinked usage database")
+                self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+
+    def test_unreadable_session_file_is_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            data_dir = home / ".focusmust"
+            data_dir.mkdir(mode=0o700)
+            target = home / "session-elsewhere.json"
+            target.write_text('{"focus_started_at": 1, "task_description": "Do not lose me"}', encoding="utf-8")
+            (data_dir / "omarchy-session.json").symlink_to(target)
+
+            loaded = run_storage(home, ["load"])
+            self.assertEqual(loaded["session"], {})
+            self.assertIsNotNone(loaded["errors"]["session"])
+
+            # Writing must refuse rather than replace the symlink and orphan the data.
+            code, out, _ = run_storage_raw(
+                home, ["save-session"], {"focus_started_at": 123, "task_description": "Overwrite"}
+            )
+            self.assertNotEqual(code, 0, "save-session must not overwrite an unreadable session file")
+            self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+            self.assertIn("Do not lose me", target.read_text(encoding="utf-8"))
 
     def test_no_duplicate_signal_handlers_in_qml(self):
         for qml_name in ("Panel.qml", "Service.qml"):

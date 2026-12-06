@@ -8,6 +8,12 @@ Part of the [Focus Must](https://github.com/Cretu/focus-must) project ([Product 
 - **Kinds**: `service`, `bar-widget`
 - **License**: [MIT](./LICENSE)
 
+![Focus Must shielding a display that shows a non-whitelisted app](./preview.png)
+
+| Plan | Focus | Analytics |
+|---|---|---|
+| ![Planning view](./screenshots/planning.png) | ![Focusing view](./screenshots/focusing.png) | ![Analytics with app ranking](./screenshots/analytics.png) |
+
 ## Features
 
 - **Plan First, Then Focus**: Require a clear task description before starting a focus session; quick-fill from recent tasks.
@@ -24,6 +30,7 @@ Part of the [Focus Must](https://github.com/Cretu/focus-must) project ([Product 
 - **Live Bilingual UI**: Follows Omarchy's language setting live (`en`, `zh-CN`) and adapts to the active Omarchy theme and bar orientation (`horizontal` / `vertical`).
 - **Local-First Storage**: Shares `~/.focusmust/history.db` (SQLite) with the Focus Must desktop app; plugin settings and active session state live in `~/.focusmust/omarchy-settings.json` and `~/.focusmust/omarchy-session.json`. Per-app focus usage lives in the plugin's own `~/.focusmust/omarchy-usage.db`, so the shared history schema is never touched.
 - **Private On-Disk Data**: The plugin keeps `~/.focusmust/` at mode `0700` and its data files (including SQLite `-wal` / `-shm` / `-journal` sidecars) at mode `0600`, tightening pre-existing files on every run. JSON writes are atomic and go through unique `0600` temporary files, and the helper process runs with `umask 077`. Storage **fails closed**: before any read or write the helper verifies that the data directory and data files are real (not symlinks), owned by the current user, and private; if that boundary cannot be established it refuses to touch session data and returns a `storage_unavailable` error instead of writing through an unsafe path.
+- **Session Safety**: Settings and the saved session are restored independently of the usage and history databases, so an unreadable auxiliary file never hides a running session. If the session file itself cannot be read safely, every session write is refused (`storage_blocked`) until storage is repaired, so a saved session is never overwritten.
 
 ## Why Focus Must
 
@@ -88,9 +95,12 @@ omarchy-shell io.github.cretu.focus-must resume
 omarchy-shell io.github.cretu.focus-must stop
 omarchy-shell io.github.cretu.focus-must startBreak 5
 omarchy-shell io.github.cretu.focus-must endBreak
+omarchy-shell io.github.cretu.focus-must reloadStorage
 ```
 
 `start` uses the saved default length; `startTimed` takes the length in minutes as a third argument (`0` uses the saved default). `pause` answers `pause_disabled` when pausing is turned off, and `stop` answers `early_end_locked` while early ending is disabled and the target length has not been reached.
+
+`reloadStorage` retries storage after it was repaired and clears the blocked state on success.
 
 Diagnostics (read-only): `omarchy-shell io.github.cretu.focus-must debug` prints what the shield would currently cover per display — screens, active/special workspaces, blocked apps, whitelist state, and every parsed toplevel.
 

@@ -166,6 +166,16 @@ code, pre { font-family: var(--mono); }
 }
 .copy-btn:hover { background: rgba(217, 119, 87, 0.35); border-color: var(--clay); }
 
+/* Real screenshots */
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 28px; }
+.shots figure { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+.shots img { width: 100%; height: auto; display: block; }
+.shots figcaption { padding: 10px 14px; font-size: 14px; opacity: 0.78; }
+.shot-wide { margin-top: 28px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+.shot-wide img { width: 100%; height: auto; display: block; }
+.shot-wide figcaption { padding: 10px 14px; font-size: 14px; opacity: 0.78; }
+@media (max-width: 900px) { .shots { grid-template-columns: 1fr; } }
+
 /* Difference table */
 .diff-wrap { overflow-x: auto; margin-top: 28px; }
 .diff-table { width: 100%; border-collapse: collapse; font-size: 15px; }
@@ -470,6 +480,33 @@ footer { border-top: 1px solid var(--border); padding: 38px 0 46px; }
   </div>
 </section>
 
+<section id="screens">
+  <div class="wrap">
+    <h2 class="sec-title" data-i18n="shots.title">真实界面截图</h2>
+    <p class="section-lead" data-i18n="shots.lead">遮蔽层、规划、专注与统计均来自实际运行的插件。</p>
+
+    <figure class="shot-wide">
+      <img src="assets/omarchy/shield.png" alt="Focus Must shield covering a display that shows a non-whitelisted app" loading="lazy" width="3840" height="2160">
+      <figcaption data-i18n="shots.shield">非白名单应用出现在屏幕上时，整块屏幕被图层遮蔽，鼠标与键盘都停在遮蔽层。</figcaption>
+    </figure>
+
+    <div class="shots">
+      <figure>
+        <img src="assets/omarchy/planning.png" alt="Focus Must planning view" loading="lazy" width="690" height="950">
+        <figcaption data-i18n="shots.planning">规划：写下任务、挑选白名单、选择本次时长。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/omarchy/focusing.png" alt="Focus Must focusing view" loading="lazy" width="690" height="620">
+        <figcaption data-i18n="shots.focusing">专注中：实时计时、允许的应用、继续 / 暂停 / 结束。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/omarchy/analytics.png" alt="Focus Must analytics with app usage ranking" loading="lazy" width="690" height="950">
+        <figcaption data-i18n="shots.analytics">统计：总时长、30 天趋势、时段分布与专注应用排行。</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
 <section id="difference">
   <div class="wrap">
     <h2 class="sec-title" data-i18n="diff.title">和普通番茄钟的区别</h2>
@@ -629,6 +666,12 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "hero.title": "把 Focus Must 带到<br/><em>Omarchy</em> 桌面",
       "hero.lead": "不只是倒数——它会执行你写下的计划：非白名单应用所在的屏幕整屏遮蔽（鼠标键盘都进不去），新开的非白名单窗口直接拦截，并统计专注时到底用了哪些应用。",
       "diff.title": "和普通番茄钟的区别",
+      "shots.title": "真实界面截图",
+      "shots.lead": "遮蔽层、规划、专注与统计均来自实际运行的插件。",
+      "shots.shield": "非白名单应用出现在屏幕上时，整块屏幕被图层遮蔽，鼠标与键盘都停在遮蔽层。",
+      "shots.planning": "规划：写下任务、挑选白名单、选择本次时长。",
+      "shots.focusing": "专注中：实时计时、允许的应用、继续 / 暂停 / 结束。",
+      "shots.analytics": "统计：总时长、30 天趋势、时段分布与专注应用排行。",
       "diff.lead": "大多数状态栏计时器只负责倒数；Focus Must 会执行你写下的计划。",
       "diff.col.what": "场景",
       "diff.col.plain": "普通计时器",
@@ -724,6 +767,12 @@ omarchy-shell io.github.cretu.focus-must stop</code></pre>
       "hero.title": "Bring Focus Must to<br/>the <em>Omarchy</em> desktop",
       "hero.lead": "More than a countdown — it enforces the plan you wrote: any display showing a non-whitelisted app is fully shielded (pointer and keyboard stop at the shield), newly launched blocked apps are closed, and the apps that actually filled your sessions are ranked.",
       "diff.title": "How it differs from a plain Pomodoro timer",
+      "shots.title": "Real screenshots",
+      "shots.lead": "Shield, planning, focus, and analytics — all captured from the running plugin.",
+      "shots.shield": "When a non-whitelisted app appears on screen, the whole display is shielded and pointer and keyboard stop at the shield.",
+      "shots.planning": "Plan: write the task, pick the whitelist, choose this session's length.",
+      "shots.focusing": "Focusing: live timer, allowed apps, and continue / pause / end.",
+      "shots.analytics": "Analytics: totals, 30-day trend, hourly distribution, and the app usage ranking.",
       "diff.lead": "Most bar timers only count down. Focus Must enforces the plan you wrote.",
       "diff.col.what": "Situation",
       "diff.col.plain": "Plain timer",

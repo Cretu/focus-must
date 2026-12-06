@@ -115,6 +115,10 @@ Item {
   property bool loaded: false
   property string lastError: ""
 
+  // True when the saved session could not be restored. Every session write is
+  // refused while it holds, so an existing session on disk is never overwritten.
+  property bool sessionRestoreBlocked: false
+
   // ---- Bar placement ------------------------------------------------------
   // Section of the bar this widget currently sits in ("" when not placed).
   property string barSection: ""
@@ -154,6 +158,7 @@ Item {
   }
 
   function _persistSessionState() {
+    if (root.sessionRestoreBlocked) return
     _enqueueStorageWrite("save-session", {
       focus_started_at: root.focusStartedAt,
       paused: root.paused,
@@ -169,6 +174,7 @@ Item {
 
   // Foreground time per app, flushed once the session it belongs to is recorded.
   function _flushUsage(sessionStartedAt) {
+    if (root.sessionRestoreBlocked) return
     var entries = []
     for (var key in root._usageByApp) {
       var secs = Math.max(0, Math.floor(Number(root._usageByApp[key]) || 0))
@@ -201,6 +207,7 @@ Item {
   }
 
   function _appendCompletedSession(sessionType, startedAt, endedAt, durationSecs, task, whitelist) {
+    if (root.sessionRestoreBlocked) return
     if (durationSecs < Model.MIN_SESSION_DURATION_SECS) return
     _enqueueStorageWrite("append-session", {
       session_type: sessionType,
@@ -214,6 +221,7 @@ Item {
 
   function loadInitial() {
     if (loadProcess.running) return
+    root.sessionRestoreBlocked = true
     _loadStdout = ""
     _loadStderr = ""
     loadProcess.command = ["python3", root.storageScript, "load"]
@@ -363,6 +371,7 @@ Item {
   }
 
   function startFocus(task, whitelist, targetMinutes) {
+    if (root.sessionRestoreBlocked) return false
     var cleanTask = Model.sanitizePlainText(task, 300)
     if (!cleanTask) return false
     var now = Math.floor(Date.now() / 1000)
@@ -389,6 +398,7 @@ Item {
   }
 
   function pauseFocus() {
+    if (root.sessionRestoreBlocked) return false
     if (!root.isFocusing || root.paused || !root.allowPause) return false
     var now = Math.floor(Date.now() / 1000)
     root.nowSecs = now
@@ -400,6 +410,7 @@ Item {
   }
 
   function resumeFocus(whitelist) {
+    if (root.sessionRestoreBlocked) return false
     if (!root.isFocusing || !root.paused) return false
     var now = Math.floor(Date.now() / 1000)
     if (Array.isArray(whitelist)) {
@@ -425,7 +436,10 @@ Item {
     var dur = Math.max(0, effectiveEnd - root.focusStartedAt)
     var startedAt = root.focusStartedAt
     _appendCompletedSession("focus", startedAt, effectiveEnd, dur, root.taskDescription, root.sessionWhitelist)
-    _flushUsage(startedAt)
+    // Usage belongs to recorded sessions only, so the ranking never counts time
+    // from a session that was too short to reach history.
+    if (dur >= Model.MIN_SESSION_DURATION_SECS) _flushUsage(startedAt)
+    else root._usageByApp = ({})
 
     root.focusStartedAt = 0
     root.paused = false
@@ -442,6 +456,7 @@ Item {
 
   // `force` is used by the automatic completion when the target length is reached.
   function endFocus(force) {
+    if (root.sessionRestoreBlocked) return false
     if (!root.isFocusing) return false
     if (!force && root.earlyEndLocked) return false
     var now = Math.floor(Date.now() / 1000)
@@ -468,6 +483,7 @@ Item {
   }
 
   function startBreak(minutes) {
+    if (root.sessionRestoreBlocked) return false
     var mins = Math.max(1, Math.min(Model.MAX_BREAK_MINUTES, Math.floor(Number(minutes) || 0)))
     if (!mins) return false
     var now = Math.floor(Date.now() / 1000)
@@ -483,6 +499,7 @@ Item {
   }
 
   function endBreak() {
+    if (root.sessionRestoreBlocked) return false
     if (!root.isOnBreak) return false
     var now = Math.floor(Date.now() / 1000)
     _finalizeBreakSession(now)
@@ -773,6 +790,8 @@ Item {
       focusTargetMinutes: root.focusTargetMinutes,
       earlyEndLocked: root.earlyEndLocked,
       barSection: root.barSection,
+      sessionRestoreBlocked: root.sessionRestoreBlocked,
+      lastError: root.lastError,
       usageByApp: root._usageByApp,
       hyprRevision: root.hyprRevision,
       activeMonitorName: root.activeMonitorName,
@@ -1373,12 +1392,17 @@ Item {
     stderr: StdioCollector { id: loadStderr; waitForEnd: true; onStreamFinished: root._loadStderr = text }
     onExited: function(exitCode) {
       if (exitCode !== 0) {
+        // Nothing was restored, so nothing may be written over the saved session.
+        root.sessionRestoreBlocked = true
         root.lastError = String(loadStderr.text || root._loadStderr || "Failed to load storage").trim()
         root.loaded = true
         return
       }
       try {
         var data = JSON.parse(String(loadStdout.text || root._loadStdout || "{}"))
+        var loadErrors = data.errors || ({})
+        // A session that could not be read stays untouched until storage is fixed.
+        root.sessionRestoreBlocked = !!loadErrors.session
         if (data.settings) {
           root.defaultWhitelist = Array.isArray(data.settings.default_whitelist) ? data.settings.default_whitelist : []
           root.focusGoalMinutes = Number(data.settings.break_reminder_minutes || 0)
@@ -1409,8 +1433,13 @@ Item {
         if (data.analytics) {
           root.analyticsData = data.analytics
         }
-        root.lastError = ""
+        var messages = []
+        for (var key in loadErrors) {
+          if (loadErrors[key]) messages.push(key + ": " + String(loadErrors[key]))
+        }
+        root.lastError = messages.length > 0 ? messages.join("; ") : ""
       } catch (e) {
+        root.sessionRestoreBlocked = true
         root.lastError = String(e)
       }
       root.loaded = true

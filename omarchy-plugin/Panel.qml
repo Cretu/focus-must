@@ -97,6 +97,7 @@ Panel {
   property int planningDurationDraft: 0
   property bool planningDurationSeeded: false
 
+  readonly property bool storageBlocked: focusService ? focusService.sessionRestoreBlocked : false
   readonly property bool canPauseNow: focusService ? focusService.canPause : false
   readonly property bool earlyEndLocked: focusService ? focusService.earlyEndLocked : false
   readonly property int focusTargetMinutes: focusService ? focusService.focusTargetMinutes : 0
@@ -331,6 +332,16 @@ Panel {
     target: root.ipcTarget
 
     function open(): void { root.open() }
+
+    // Opens the panel straight on a tab, so a keybinding can jump to it.
+    function openTab(tab: string): string {
+      var allowed = ["focus", "history", "analytics", "settings"]
+      var target = String(tab || "")
+      if (allowed.indexOf(target) === -1) return "invalid_tab"
+      root.activeTab = target
+      root.open()
+      return "ok"
+    }
     function close(): void { root.close() }
     function show(): void { root.open() }
     function hide(): void { root.close() }
@@ -338,15 +349,25 @@ Panel {
 
     // Two arguments keep working: the saved default length applies.
     function start(task: string, whitelistCsv: string): string {
+      if (root.storageBlocked) return "storage_blocked"
       return root.startWithLength(task, whitelistCsv, 0)
     }
 
     // Explicit session length in minutes; 0 falls back to the saved default.
     function startTimed(task: string, whitelistCsv: string, minutes: int): string {
+      if (root.storageBlocked) return "storage_blocked"
       return root.startWithLength(task, whitelistCsv, minutes)
     }
 
+    // Retries storage after it was repaired; clears the blocked state on success.
+    function reloadStorage(): string {
+      if (!root.focusService) return "unavailable"
+      root.focusService.loadInitial()
+      return "ok"
+    }
+
     function pause(): string {
+      if (root.storageBlocked) return "storage_blocked"
       if (!root.focusService) return "unavailable"
       if (!root.focusService.allowPause) return "pause_disabled"
       return root.focusService.pauseFocus() ? "ok" : "not_focusing"
@@ -358,17 +379,20 @@ Panel {
     }
 
     function stop(): string {
+      if (root.storageBlocked) return "storage_blocked"
       if (!root.focusService) return "unavailable"
       if (root.focusService.earlyEndLocked) return "early_end_locked"
       return root.focusService.endFocus() ? "ok" : "not_focusing"
     }
 
     function startBreak(minutes: int): string {
+      if (root.storageBlocked) return "storage_blocked"
       if (!root.focusService) return "unavailable"
       return root.focusService.startBreak(minutes) ? "ok" : "invalid_minutes"
     }
 
     function endBreak(): string {
+      if (root.storageBlocked) return "storage_blocked"
       if (!root.focusService) return "unavailable"
       return root.focusService.endBreak() ? "ok" : "not_on_break"
     }
@@ -1215,6 +1239,18 @@ Panel {
                 }
               }
 
+              // Storage could not be read: the saved session is preserved, so no new session may start.
+              Text {
+                visible: root.storageBlocked
+                textFormat: Text.PlainText
+                width: parent.width
+                text: strings.t("planning.storageBlocked")
+                color: root.urgent
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WordWrap
+              }
+
               // Primary CTA: Start Focus
               Button {
                 width: parent.width
@@ -1688,14 +1724,15 @@ Panel {
                   spacing: Style.space(8)
                   height: Style.space(24)
 
-                  Text {
-                    textFormat: Text.PlainText
+                  Image {
+                    visible: status === Image.Ready && String(source) !== ""
                     width: Style.space(18)
+                    height: Style.space(18)
+                    sourceSize.width: Style.space(18)
+                    sourceSize.height: Style.space(18)
+                    source: modelData.icon ? modelData.icon : ""
                     anchors.verticalCenter: parent.verticalCenter
-                    text: String(modelData.icon || "")
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.bodySmall
+                    asynchronous: true
                   }
 
                   Text {
