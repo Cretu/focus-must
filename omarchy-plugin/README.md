@@ -20,7 +20,7 @@ Part of the [Focus Must](https://github.com/Cretu/focus-must) project ([Product 
 - **History & Analytics**: Day-grouped session history (`All` / `Focus` / `Break` filters, pagination) and analytics (total focus/break time, session count, 30-day trend, 24-hour distribution).
 - **Live Bilingual UI**: Follows Omarchy's language setting live (`en`, `zh-CN`) and adapts to the active Omarchy theme and bar orientation (`horizontal` / `vertical`).
 - **Local-First Storage**: Shares `~/.focusmust/history.db` (SQLite) with the Focus Must desktop app; plugin settings and active session state live in `~/.focusmust/omarchy-settings.json` and `~/.focusmust/omarchy-session.json`.
-- **Private On-Disk Data**: The plugin keeps `~/.focusmust/` at mode `0700` and its data files (including SQLite `-wal` / `-shm` / `-journal` sidecars) at mode `0600`, tightening pre-existing files on every run. JSON writes are atomic and go through unique `0600` temporary files, and the helper process runs with `umask 077`.
+- **Private On-Disk Data**: The plugin keeps `~/.focusmust/` at mode `0700` and its data files (including SQLite `-wal` / `-shm` / `-journal` sidecars) at mode `0600`, tightening pre-existing files on every run. JSON writes are atomic and go through unique `0600` temporary files, and the helper process runs with `umask 077`. Storage **fails closed**: before any read or write the helper verifies that the data directory and data files are real (not symlinks), owned by the current user, and private; if that boundary cannot be established it refuses to touch session data and returns a `storage_unavailable` error instead of writing through an unsafe path.
 
 ## Dependencies
 

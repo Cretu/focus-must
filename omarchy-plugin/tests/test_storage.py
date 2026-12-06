@@ -83,6 +83,22 @@ def run_storage(home_dir: Path, args: list[str], stdin_obj=None):
     return json.loads(proc.stdout)
 
 
+def run_storage_raw(home_dir: Path, args: list[str], stdin_obj=None):
+    """Run the helper without requiring success, for fail-closed assertions."""
+    env = os.environ.copy()
+    env["HOME"] = str(home_dir)
+    proc = subprocess.run(
+        ["python3", str(STORAGE_PY), *args],
+        input=json.dumps(stdin_obj) if stdin_obj is not None else None,
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+
 class TestFocusMustPlugin(unittest.TestCase):
     def test_settings_and_session_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -243,6 +259,45 @@ class TestFocusMustPlugin(unittest.TestCase):
                 self.assertFalse((data_dir / "omarchy-session.tmp").exists())
         finally:
             os.umask(previous_umask)
+
+    def test_storage_fails_closed_when_boundary_cannot_be_secured(self):
+        # A data directory that is a symlink to a shared location must be refused.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            shared = home / "shared"
+            shared.mkdir(mode=0o777)
+            (home / ".focusmust").symlink_to(shared, target_is_directory=True)
+
+            for args in (["load"], ["save-settings"], ["save-session"], ["analytics"]):
+                code, out, err = run_storage_raw(home, args, {} if args[0].startswith("save") else None)
+                self.assertNotEqual(code, 0, f"{args} must fail when the boundary is unsafe")
+                self.assertIn("storage", err.lower())
+                self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+
+            # Nothing may have been written through the unsafe path.
+            self.assertEqual(list(shared.iterdir()), [])
+
+        # A data file that is a symlink must be refused as well.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            data_dir = home / ".focusmust"
+            data_dir.mkdir(mode=0o700)
+            elsewhere = home / "elsewhere.db"
+            elsewhere.write_bytes(b"")
+            (data_dir / "history.db").symlink_to(elsewhere)
+
+            code, out, err = run_storage_raw(home, ["load"])
+            self.assertNotEqual(code, 0, "symlinked history.db must be refused")
+            self.assertIn("storage", err.lower())
+            self.assertEqual(json.loads(out)["error"], "storage_unavailable")
+
+        # A data path that is not a directory must be refused.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".focusmust").write_text("not a directory", encoding="utf-8")
+            code, out, _ = run_storage_raw(home, ["load"])
+            self.assertNotEqual(code, 0)
+            self.assertEqual(json.loads(out)["error"], "storage_unavailable")
 
     def test_no_duplicate_signal_handlers_in_qml(self):
         for qml_name in ("Panel.qml", "Service.qml"):

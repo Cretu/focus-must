@@ -33,38 +33,72 @@ FILE_MODE = 0o600
 DB_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
-def _restrict(path: Path, mode: int) -> None:
-    """Best-effort chmod for paths we own; never touches symlinks or others' files."""
+class StorageError(Exception):
+    """The private storage boundary could not be established or verified."""
+
+
+def _secure_existing(path: Path, mode: int, *, directory: bool) -> None:
+    """Verify `path` is a real, user-owned path with private permissions.
+
+    Anything else - a symlink, a path owned by another user, a wrong file type,
+    or permissions that cannot be tightened - is a hard failure: callers must not
+    read or write session data through a boundary they cannot prove is private.
+    """
     try:
         st = path.lstat()
-    except OSError:
+    except FileNotFoundError:
         return
-    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
-        return
+    except OSError as exc:
+        raise StorageError(f"cannot inspect {path}: {exc}") from exc
+
+    if stat.S_ISLNK(st.st_mode):
+        raise StorageError(f"{path} must not be a symbolic link")
+    expected = stat.S_ISDIR if directory else stat.S_ISREG
+    if not expected(st.st_mode):
+        kind = "directory" if directory else "regular file"
+        raise StorageError(f"{path} is not a {kind}")
     if st.st_uid != os.getuid():
-        return
-    try:
-        os.chmod(path, mode)
-    except OSError:
-        pass
+        raise StorageError(f"{path} is owned by another user")
+
+    if stat.S_IMODE(st.st_mode) != mode:
+        try:
+            os.chmod(path, mode)
+        except OSError as exc:
+            raise StorageError(f"cannot secure {path}: {exc}") from exc
+        try:
+            st = path.lstat()
+        except OSError as exc:
+            raise StorageError(f"cannot re-inspect {path}: {exc}") from exc
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        raise StorageError(f"{path} permissions are not private")
 
 
 def ensure_data_dir() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    _restrict(DATA_DIR, DATA_DIR_MODE)
+    """Create the data directory if needed, then prove it is private."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True, mode=DATA_DIR_MODE)
+    except OSError as exc:
+        raise StorageError(f"cannot create data directory {DATA_DIR}: {exc}") from exc
+    _secure_existing(DATA_DIR, DATA_DIR_MODE, directory=True)
 
 
 def _restrict_data_files() -> None:
-    """Restrict existing data files (including SQLite sidecars), not just new ones."""
+    """Restrict and verify existing data files, including SQLite sidecars."""
     for path in (DB_PATH, SETTINGS_PATH, LEGACY_SETTINGS_PATH, SESSION_PATH):
-        _restrict(path, FILE_MODE)
+        _secure_existing(path, FILE_MODE, directory=False)
     for suffix in DB_SIDECAR_SUFFIXES:
-        _restrict(Path(str(DB_PATH) + suffix), FILE_MODE)
+        _secure_existing(Path(str(DB_PATH) + suffix), FILE_MODE, directory=False)
+
+
+def ensure_storage_boundary() -> None:
+    """Gate every read and write: the directory and data files must be private."""
+    ensure_data_dir()
+    _restrict_data_files()
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     """Write JSON atomically through a unique, private temporary file."""
-    ensure_data_dir()
+    ensure_storage_boundary()
     data = json.dumps(payload, indent=2) + "\n"
     fd, tmp_name = tempfile.mkstemp(dir=str(DATA_DIR), prefix=path.name + ".", suffix=".tmp")
     tmp = Path(tmp_name)
@@ -73,7 +107,7 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        _restrict(tmp, FILE_MODE)
+        os.chmod(tmp, FILE_MODE)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -81,12 +115,11 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
         except OSError:
             pass
         raise
-    _restrict(path, FILE_MODE)
+    _secure_existing(path, FILE_MODE, directory=False)
 
 
 def open_db() -> sqlite3.Connection:
-    ensure_data_dir()
-    _restrict_data_files()
+    ensure_storage_boundary()
     conn = sqlite3.connect(str(DB_PATH), timeout=5.0)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute(
@@ -143,7 +176,7 @@ def clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
 
 
 def load_settings() -> dict[str, Any]:
-    ensure_data_dir()
+    ensure_storage_boundary()
     defaults: dict[str, Any] = {
         "default_whitelist": [],
         "break_reminder_minutes": 0,
@@ -181,7 +214,7 @@ def load_settings() -> dict[str, Any]:
 
 
 def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
-    ensure_data_dir()
+    ensure_storage_boundary()
     cleaned = {
         "default_whitelist": clean_whitelist(payload.get("default_whitelist")),
         "break_reminder_minutes": clamp_int(
@@ -196,6 +229,7 @@ def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_session() -> dict[str, Any]:
+    ensure_storage_boundary()
     if not SESSION_PATH.exists():
         return {}
     try:
@@ -228,7 +262,7 @@ def load_session() -> dict[str, Any]:
 
 
 def save_session(payload: dict[str, Any]) -> dict[str, Any]:
-    ensure_data_dir()
+    ensure_storage_boundary()
     now = int(time.time())
     max_ts = now + 86400 * 7
     cleaned = {
@@ -408,6 +442,15 @@ def main() -> int:
     os.umask(0o077)
 
     cmd = sys.argv[1]
+
+    try:
+        # No command may read or write session data before the boundary is proven private.
+        ensure_storage_boundary()
+    except StorageError as exc:
+        print(f"Focus Must storage unavailable: {exc}", file=sys.stderr)
+        print(json.dumps({"error": "storage_unavailable", "detail": str(exc)}))
+        return 1
+
     try:
         if cmd == "load":
             conn = open_db()
@@ -472,6 +515,10 @@ def main() -> int:
             return 0
 
         print(json.dumps({"error": f"unknown command: {cmd}"}))
+        return 1
+    except StorageError as exc:
+        print(f"Focus Must storage unavailable: {exc}", file=sys.stderr)
+        print(json.dumps({"error": "storage_unavailable", "detail": str(exc)}))
         return 1
     except Exception as exc:
         print(json.dumps({"error": str(exc)}))
