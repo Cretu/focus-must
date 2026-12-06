@@ -12,6 +12,63 @@ PLUGIN_DIR = Path(__file__).resolve().parent.parent
 STORAGE_PY = PLUGIN_DIR / "storage.py"
 
 
+def duplicate_signal_handlers(src: str) -> list[str]:
+    """Report signal handlers declared twice inside the same QML object block.
+
+    QML rejects a duplicate `onSomethingChanged:` handler, and the whole
+    component then fails to load - which silently leaves the plugin service
+    (and with it the shield) unloaded.
+    """
+    duplicates: list[str] = []
+    stack: list[set[str]] = []
+    handler_re = re.compile(r"\bon([A-Z][A-Za-z0-9_]*)\s*:")
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        two = src[i : i + 2]
+        if two == "//":
+            end = src.find("\n", i)
+            i = n if end == -1 else end + 1
+            continue
+        if two == "/*":
+            end = src.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+            continue
+        if ch in "\"'":
+            quote = ch
+            i += 1
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "{":
+            stack.append(set())
+            i += 1
+            continue
+        if ch == "}":
+            if stack:
+                stack.pop()
+            i += 1
+            continue
+        match = handler_re.match(src, i)
+        if match and stack:
+            name = match.group(1)
+            if name in stack[-1]:
+                duplicates.append(f"on{name}")
+            else:
+                stack[-1].add(name)
+            i = match.end()
+            continue
+        i += 1
+    return duplicates
+
+
 def run_storage(home_dir: Path, args: list[str], stdin_obj=None):
     env = os.environ.copy()
     env["HOME"] = str(home_dir)
@@ -186,6 +243,25 @@ class TestFocusMustPlugin(unittest.TestCase):
                 self.assertFalse((data_dir / "omarchy-session.tmp").exists())
         finally:
             os.umask(previous_umask)
+
+    def test_no_duplicate_signal_handlers_in_qml(self):
+        for qml_name in ("Panel.qml", "Service.qml"):
+            src = (PLUGIN_DIR / qml_name).read_text(encoding="utf-8")
+            self.assertEqual(
+                duplicate_signal_handlers(src),
+                [],
+                f"{qml_name} declares the same signal handler twice in one object block",
+            )
+
+        # The detector must actually catch the failure mode it guards against.
+        self.assertEqual(
+            duplicate_signal_handlers("Item { onVisibleChanged: {}\n onVisibleChanged: {} }"),
+            ["onVisibleChanged"],
+        )
+        self.assertEqual(
+            duplicate_signal_handlers("Item { onVisibleChanged: {} }\nItem { onVisibleChanged: {} }"),
+            [],
+        )
 
     def test_all_qml_text_elements_explicitly_set_plaintext(self):
         for qml_name in ("Panel.qml", "Service.qml"):
