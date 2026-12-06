@@ -1,0 +1,86 @@
+# Focus Must for Omarchy
+
+An intentional focus timer, app whitelist blocker, multi-monitor shield, break timer, session history, and analytics plugin for the **Omarchy Shell** (`Quickshell` + `Hyprland`).
+
+Part of the [Focus Must](https://github.com/Cretu/focus-must) project ([Product Page](https://cretu.github.io/focus-must/omarchy.html)).
+
+- **Plugin ID**: `io.github.cretu.focus-must`
+- **Kinds**: `service`, `bar-widget`
+- **License**: [MIT](./LICENSE)
+
+## Features
+
+- **Plan First, Then Focus**: Require a clear task description before starting a focus session; quick-fill from recent tasks.
+- **App Whitelist Control**: Pick allowed apps from currently running Hyprland windows (with search and default whitelist presets).
+- **Multi-Monitor Layer Shield**: Independently checks each display's active workspace (including special workspaces). When a pre-existing non-whitelisted app is visible in the foreground of any display, that display is covered with a non-focus-stealing `WlrLayer.Overlay` shield showing the live timer, task, offending app(s), and quick actions (`Minimize App`, `Pause Focus`, and optionally `Allow 2m`).
+- **System-Level New Launch Blocking**: Intercepts `openwindow` events during focus and immediately closes newly launched non-whitelisted windows via Hyprland (`hl.dsp.window.close`), showing a desktop notification and optional alert sound.
+- **Configurable Temporary Pass**: Users control whether the **Allow temporary pass (2m)** option appears on shield overlays, notification actions, and IPC (`allow_temp_pass`).
+- **Pause & Resume**: Pause distraction blocking at any time, adjust the session whitelist, and resume without counting paused time toward elapsed focus duration.
+- **Breaks & Reminders**: Preset (`5m`, `10m`, `15m`, `30m`, `45m`) and custom break timers (`1–480m`), plus periodic break reminders (`25m`, `45m`, `60m`, `90m`).
+- **History & Analytics**: Day-grouped session history (`All` / `Focus` / `Break` filters, pagination) and analytics (total focus/break time, session count, 30-day trend, 24-hour distribution).
+- **Live Bilingual UI**: Follows Omarchy's language setting live (`en`, `zh-CN`) and adapts to the active Omarchy theme and bar orientation (`horizontal` / `vertical`).
+- **Local-First Storage**: Shares `~/.focusmust/history.db` (SQLite) with the Focus Must desktop app; plugin settings and active session state live in `~/.focusmust/omarchy-settings.json` and `~/.focusmust/omarchy-session.json`.
+
+## Dependencies
+
+- **Omarchy Shell** (`Quickshell` + `Hyprland`)
+- **Python 3** (`python3`, standard library `sqlite3` / `json` — no third-party pip packages required)
+- **Omarchy notification CLI**: `omarchy-notification-send` (ships with Omarchy)
+- **Optional audio playback**: `paplay` (`libpulse` / `pulseaudio-utils`) or `pw-play` (`pipewire`) for sound alerts using standard FreeDesktop stereo sound files (`/usr/share/sounds/freedesktop/stereo/*.oga`)
+
+## Installation
+
+Install directly from GitHub with the Omarchy CLI:
+
+```bash
+omarchy plugin add https://github.com/Cretu/omarchy-focus-must.git --enable
+```
+
+Or install without enabling immediately, then place it on a specific bar section:
+
+```bash
+omarchy plugin add https://github.com/Cretu/omarchy-focus-must.git
+omarchy plugin enable io.github.cretu.focus-must --section right
+```
+
+## Removal
+
+Disable and remove the plugin cleanly with:
+
+```bash
+omarchy plugin disable io.github.cretu.focus-must
+omarchy plugin remove io.github.cretu.focus-must --yes
+```
+
+Local history and settings in `~/.focusmust/` are preserved on removal; delete `~/.focusmust/omarchy-settings.json` and `~/.focusmust/omarchy-session.json` (or `~/.focusmust/`) if you also want to remove local data.
+
+## Usage & Shell IPC
+
+- **Left-click bar widget**: Open/close the Focus Must panel (`Focus` / `History` / `Analytics` / `Settings`).
+- **Right-click bar widget**: Quick pause/resume during focus, or end break during a break.
+- **IPC commands** (usable from keybindings or scripts):
+
+```bash
+omarchy-shell shell toggle io.github.cretu.focus-must
+omarchy-shell io.github.cretu.focus-must status
+omarchy-shell io.github.cretu.focus-must start "Write release notes" "foot,code"
+omarchy-shell io.github.cretu.focus-must pause
+omarchy-shell io.github.cretu.focus-must resume
+omarchy-shell io.github.cretu.focus-must stop
+omarchy-shell io.github.cretu.focus-must startBreak 5
+omarchy-shell io.github.cretu.focus-must endBreak
+```
+
+## Development & Tests
+
+Run the unit and validation checks locally:
+
+```bash
+node tests/test_model.mjs
+python3 -m unittest discover -s tests -v
+omarchy plugin validate .
+```
+
+## License
+
+Released under the [MIT License](./LICENSE).

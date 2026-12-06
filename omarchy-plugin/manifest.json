@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.cretu.focus-must",
+  "name": "Focus Must",
+  "version": "1.0.0",
+  "author": "Cretu",
+  "license": "MIT",
+  "description": "Intentional focus timer, app whitelist blocker, break timer, session history, and analytics for Omarchy.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Focus Must",
+    "description": "Plan tasks, whitelist apps, block distractions, track breaks, and view focus analytics.",
+    "category": "Tools",
+    "aliases": [
+      "focus",
+      "focus-must",
+      "pomodoro"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "breakReminderMinutes": 0,
+      "soundAlerts": true,
+      "blockDistractions": true,
+      "allowTempPass": true
+    },
+    "schema": [
+      {
+        "key": "breakReminderMinutes",
+        "type": "integer",
+        "label": "Break reminder (minutes, 0 = off)",
+        "min": 0,
+        "max": 180,
+        "step": 5,
+        "defaultValue": 0
+      },
+      {
+        "key": "soundAlerts",
+        "type": "boolean",
+        "label": "Sound alerts",
+        "defaultValue": true
+      },
+      {
+        "key": "blockDistractions",
+        "type": "boolean",
+        "label": "Block & shield non-whitelisted apps during focus",
+        "defaultValue": true
+      },
+      {
+        "key": "allowTempPass",
+        "type": "boolean",
+        "label": "Allow temporary 2-minute pass when blocked",
+        "defaultValue": true
+      }
+    ]
+  }
+}

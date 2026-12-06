@@ -189,8 +189,19 @@ npm run tauri:build:tag -- v3.0.0
 
 ## 平台说明
 
-本项目当前为 macOS 优先实现，核心能力依赖 macOS API（运行中应用与前台监控）。
-非 macOS 平台即使能编译，也无法保证功能完整可用。
+本项目主应用为 macOS 优先实现（Tauri 2 + Vue 3 + Rust），核心前台监控依赖 macOS 原生 API；同时提供面向 **Linux / Omarchy（Hyprland + Quickshell）** 的原生 Shell 插件实现：
+
+- **Omarchy 插件源码（本仓库同步）**：[`omarchy-plugin/`](./omarchy-plugin)
+- **独立插件仓库（可直接 `omarchy plugin add` 安装）**：<https://github.com/Cretu/omarchy-focus-must>
+- **插件介绍与文档页**：<https://cretu.github.io/focus-must/omarchy.html>
+
+快速安装 Omarchy 插件：
+
+```bash
+omarchy plugin add https://github.com/Cretu/omarchy-focus-must.git --enable
+```
+
+插件特性：状态栏实时计时器、多屏幕独立图层遮蔽（`WlrLayer.Overlay`）、新开非白名单应用系统级阻止（`hl.dsp.window.close`）、可配置的「临时开启 2 分钟」开关，以及与桌面端共享 `~/.focusmust/history.db` 历史统计。
 
 ## 参与贡献
 

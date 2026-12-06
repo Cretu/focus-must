@@ -1,0 +1,147 @@
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+PLUGIN_DIR = Path(__file__).resolve().parent.parent
+STORAGE_PY = PLUGIN_DIR / "storage.py"
+
+
+def run_storage(home_dir: Path, args: list[str], stdin_obj=None):
+    env = os.environ.copy()
+    env["HOME"] = str(home_dir)
+    proc = subprocess.run(
+        ["python3", str(STORAGE_PY), *args],
+        input=json.dumps(stdin_obj) if stdin_obj is not None else None,
+        text=True,
+        capture_output=True,
+        env=env,
+        check=True,
+    )
+    return json.loads(proc.stdout)
+
+
+class TestFocusMustPlugin(unittest.TestCase):
+    def test_settings_and_session_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            loaded = run_storage(home, ["load"])
+            self.assertEqual(loaded["settings"]["default_whitelist"], [])
+            self.assertEqual(loaded["settings"]["break_reminder_minutes"], 0)
+            self.assertEqual(loaded["history"]["items"], [])
+
+            saved = run_storage(
+                home,
+                ["save-settings"],
+                {
+                    "default_whitelist": ["foot", "FOOT", "google-chrome"],
+                    "break_reminder_minutes": 999,
+                    "sound_alerts": False,
+                    "block_distractions": True,
+                    "allow_temp_pass": False,
+                },
+            )
+            self.assertEqual(saved["settings"]["default_whitelist"], ["foot", "google-chrome"])
+            self.assertEqual(saved["settings"]["break_reminder_minutes"], 180)
+            self.assertFalse(saved["settings"]["sound_alerts"])
+            self.assertFalse(saved["settings"]["allow_temp_pass"])
+
+            now = int(time.time())
+            run_storage(
+                home,
+                ["save-session"],
+                {
+                    "focus_started_at": now - 120,
+                    "paused": True,
+                    "paused_at": now - 10,
+                    "task_description": "Ship plugin",
+                    "session_whitelist": ["foot"],
+                    "reminders_fired": 1,
+                },
+            )
+            reloaded = run_storage(home, ["load"])
+            self.assertEqual(reloaded["session"]["task_description"], "Ship plugin")
+            self.assertTrue(reloaded["session"]["paused"])
+            self.assertEqual(reloaded["session"]["reminders_fired"], 1)
+            self.assertFalse(reloaded["settings"]["allow_temp_pass"])
+
+    def test_append_session_threshold_pagination_and_analytics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            now = int(time.time())
+
+            short_res = run_storage(
+                home,
+                ["append-session"],
+                {
+                    "session_type": "focus",
+                    "started_at": now - 5,
+                    "ended_at": now,
+                    "duration_secs": 5,
+                    "task": "Too short",
+                },
+            )
+            self.assertFalse(short_res["recorded"])
+            self.assertEqual(short_res["analytics"]["summary"]["total_sessions"], 0)
+
+            res1 = run_storage(
+                home,
+                ["append-session"],
+                {
+                    "session_type": "focus",
+                    "started_at": now - 1200,
+                    "ended_at": now - 600,
+                    "duration_secs": 600,
+                    "task": "Deep work",
+                    "whitelist": ["foot"],
+                },
+            )
+            self.assertTrue(res1["recorded"])
+
+            res2 = run_storage(
+                home,
+                ["append-session"],
+                {
+                    "session_type": "break",
+                    "started_at": now - 300,
+                    "ended_at": now,
+                    "duration_secs": 300,
+                },
+            )
+            self.assertTrue(res2["recorded"])
+            summary = res2["analytics"]["summary"]
+            self.assertEqual(summary["total_sessions"], 2)
+            self.assertEqual(summary["focus_sessions"], 1)
+            self.assertEqual(summary["break_sessions"], 1)
+            self.assertEqual(summary["total_focus_secs"], 600)
+            self.assertEqual(summary["total_break_secs"], 300)
+
+            page0 = run_storage(home, ["history-page", "0", "1"])
+            self.assertEqual(len(page0["items"]), 1)
+            self.assertTrue(page0["has_more"])
+
+            page1 = run_storage(home, ["history-page", "1", "1"])
+            self.assertEqual(len(page1["items"]), 1)
+            self.assertFalse(page1["has_more"])
+            self.assertEqual(page1["items"][0]["task"], "Deep work")
+
+    def test_all_qml_text_elements_explicitly_set_plaintext(self):
+        for qml_name in ("Panel.qml", "Service.qml"):
+            src = (PLUGIN_DIR / qml_name).read_text(encoding="utf-8")
+            # Match `Text {` blocks and ensure textFormat: Text.PlainText is present
+            for match in re.finditer(r"\bText\s*\{", src):
+                start = match.end()
+                snippet = src[start : start + 260]
+                self.assertIn(
+                    "textFormat: Text.PlainText",
+                    snippet,
+                    f"{qml_name} Text block at offset {match.start()} missing textFormat: Text.PlainText",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

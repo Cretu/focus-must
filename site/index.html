@@ -359,6 +359,7 @@ html.anim .reveal.in { opacity: 1; transform: none; }
       <a href="#features" data-i18n="nav.features">功能</a>
       <a href="#how" data-i18n="nav.how">使用方法</a>
       <a href="#design" data-i18n="nav.design">设计</a>
+      <a href="omarchy.html" data-i18n="nav.omarchy">Omarchy 插件</a>
       <a href="#oss" data-i18n="nav.oss">开源</a>
     </div>
     <div class="nav-spacer"></div>
@@ -387,6 +388,7 @@ html.anim .reveal.in { opacity: 1; transform: none; }
         <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M18.7 12.6c0-2.4 2-3.6 2-3.6-1.1-1.6-2.9-1.8-3.5-1.9-1.5-.1-2.9.9-3.6.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-3.9 2.4-1.7 2.9-.4 7.2 1.2 9.5.8 1.1 1.7 2.4 3 2.4 1.2-.1 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.3.9-1.3 1.3-2.6 1.3-2.7-.1-.1-2.6-1-2.6-3.9zM16.1 5.4c.7-.8 1.1-1.9 1-3.1-1 .1-2.1.7-2.8 1.5-.6.7-1.2 1.9-1 3 1 .1 2.1-.6 2.8-1.4z"/></svg>
         <span data-i18n="hero.dlBtn">下载 macOS 版</span>
       </a>
+      <a class="btn btn-ghost btn-lg" href="omarchy.html" data-i18n="hero.omarchyBtn">Omarchy / Linux 插件</a>
       <a class="btn btn-ghost btn-lg" href="https://github.com/Cretu/focus-must" target="_blank" rel="noopener" data-i18n="hero.srcBtn">查看源码</a>
     </div>
     <p class="fine" data-i18n="hero.fine">免费 · 开源 (MIT) · 数据完全存储在本地</p>
@@ -511,6 +513,24 @@ html.anim .reveal.in { opacity: 1; transform: none; }
   </div>
 </section>
 
+<section id="omarchy" style="padding-bottom: 12px;">
+  <div class="wrap">
+    <div class="eyebrow reveal">Omarchy Shell Plugin</div>
+    <h2 class="sec-title reveal" data-i18n="omarchy.title">也在 Linux / Omarchy 上可用</h2>
+    <p class="sec-sub reveal" data-i18n="omarchy.sub">为 Omarchy（Hyprland + Quickshell）打造的原生状态栏插件，与桌面版共享 ~/.focusmust/history.db 历史与统计。</p>
+    <div class="oss-band reveal" style="text-align: center; padding: 44px 28px;">
+      <p style="margin: 0 auto 22px; max-width: 660px; color: var(--text-2);" data-i18n="omarchy.desc">支持状态栏实时计时、多屏幕独立图层遮蔽（WlrLayer.Overlay）、新开非白名单应用系统级阻止、可配置的「临时开启 2 分钟」开关与中英文实时切换。</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href="omarchy.html" data-i18n="omarchy.pageBtn">进入 Omarchy 插件专页</a>
+        <a class="btn btn-ghost btn-lg" href="https://github.com/Cretu/omarchy-focus-must" target="_blank" rel="noopener" data-i18n="omarchy.repoBtn">查看插件仓库</a>
+      </div>
+      <div class="badges">
+        <span class="badge">omarchy plugin add https://github.com/Cretu/omarchy-focus-must.git --enable</span>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="oss" class="oss">
   <div class="wrap">
     <div class="oss-band reveal">
@@ -539,6 +559,7 @@ html.anim .reveal.in { opacity: 1; transform: none; }
     </a>
     <div class="foot-spacer"></div>
     <div class="foot-links">
+      <a href="omarchy.html" data-i18n="footer.omarchy">Omarchy 插件</a>
       <a href="https://github.com/Cretu/focus-must" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/Cretu/focus-must/releases" target="_blank" rel="noopener" data-i18n="footer.releases">版本发布</a>
       <a href="https://github.com/Cretu/focus-must/issues" target="_blank" rel="noopener" data-i18n="footer.issues">反馈问题</a>
@@ -566,11 +587,13 @@ html.anim .reveal.in { opacity: 1; transform: none; }
       "nav.features": "功能",
       "nav.how": "使用方法",
       "nav.design": "设计",
+      "nav.omarchy": "Omarchy 插件",
       "nav.oss": "开源",
       "hero.pill": "v3.0 全新设计 · macOS 14+",
       "hero.title": "先想清楚要做什么，<br/>再开始<em>专注</em>",
       "hero.lead": "Focus Must 帮你养成「先计划、后执行」的工作习惯：写下任务、选好要用的应用，其余的一切干扰，交给它来挡。",
       "hero.dlBtn": "下载 macOS 版",
+      "hero.omarchyBtn": "Omarchy / Linux 插件",
       "hero.srcBtn": "查看源码",
       "hero.fine": "免费 · 开源 (MIT) · 数据完全存储在本地",
       "hero.shotAlt": "Focus Must 专注计划界面",
@@ -618,6 +641,12 @@ html.anim .reveal.in { opacity: 1; transform: none; }
       "oss.title": "自由、开源，欢迎共建",
       "oss.p": "Focus Must 基于 MIT 许可证开源，可自由用于商业与非商业用途。用 Tauri 2 + Vue 3 + Rust 构建，安装包不到 10MB。",
       "oss.dl": "下载最新版本",
+      "omarchy.title": "也在 Linux / Omarchy 上可用",
+      "omarchy.sub": "为 Omarchy（Hyprland + Quickshell）打造的原生状态栏插件，与桌面版共享 ~/.focusmust/history.db 历史与统计。",
+      "omarchy.desc": "支持状态栏实时计时、多屏幕独立图层遮蔽（WlrLayer.Overlay）、新开非白名单应用系统级阻止、可配置的「临时开启 2 分钟」开关与中英文实时切换。",
+      "omarchy.pageBtn": "进入 Omarchy 插件专页",
+      "omarchy.repoBtn": "查看插件仓库",
+      "footer.omarchy": "Omarchy 插件",
       "footer.releases": "版本发布",
       "footer.issues": "反馈问题",
       "footer.license": "许可证",
@@ -631,11 +660,13 @@ html.anim .reveal.in { opacity: 1; transform: none; }
       "nav.features": "Features",
       "nav.how": "How it works",
       "nav.design": "Design",
+      "nav.omarchy": "Omarchy Plugin",
       "nav.oss": "Open source",
       "hero.pill": "v3.0 refreshed design · macOS 14+",
       "hero.title": "Know what to do first.<br/>Then <em>focus</em>.",
       "hero.lead": "Focus Must builds a plan-first working habit: write down the task, pick the apps you need, and let it fend off everything else.",
       "hero.dlBtn": "Download for macOS",
+      "hero.omarchyBtn": "Omarchy / Linux Plugin",
       "hero.srcBtn": "View source",
       "hero.fine": "Free · Open source (MIT) · All data stays on your device",
       "hero.shotAlt": "Focus Must focus-planning interface",
@@ -683,6 +714,12 @@ html.anim .reveal.in { opacity: 1; transform: none; }
       "oss.title": "Free, open, built together",
       "oss.p": "Focus Must is MIT-licensed — free for commercial and personal use. Built with Tauri 2 + Vue 3 + Rust; the installer is under 10 MB.",
       "oss.dl": "Download latest",
+      "omarchy.title": "Also available on Linux / Omarchy",
+      "omarchy.sub": "A native bar widget and service plugin for Omarchy (Hyprland + Quickshell), sharing ~/.focusmust/history.db with the desktop app.",
+      "omarchy.desc": "Features a live bar timer, per-display layer shields (WlrLayer.Overlay), compositor-level blocking for new distracting windows, a configurable 2-minute temporary pass toggle, and live EN / zh-CN i18n.",
+      "omarchy.pageBtn": "Open Omarchy Plugin Page",
+      "omarchy.repoBtn": "Plugin Repository",
+      "footer.omarchy": "Omarchy Plugin",
       "footer.releases": "Releases",
       "footer.issues": "Issues",
       "footer.license": "License",

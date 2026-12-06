@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""Persistence helper for the Focus Must Omarchy plugin.
+
+Stores session history in ~/.focusmust/history.db (compatible with the
+Focus Must desktop app schema) and Omarchy plugin settings/active state in
+~/.focusmust/omarchy-settings.json and ~/.focusmust/omarchy-session.json.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+DATA_DIR = Path.home() / ".focusmust"
+DB_PATH = DATA_DIR / "history.db"
+SETTINGS_PATH = DATA_DIR / "omarchy-settings.json"
+LEGACY_SETTINGS_PATH = DATA_DIR / "settings.json"
+SESSION_PATH = DATA_DIR / "omarchy-session.json"
+
+MAX_WHITELIST_ITEMS = 200
+MAX_STRING_LEN = 500
+
+
+def ensure_data_dir() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def open_db() -> sqlite3.Connection:
+    ensure_data_dir()
+    conn = sqlite3.connect(str(DB_PATH), timeout=5.0)
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_type TEXT NOT NULL,
+            started_at INTEGER NOT NULL,
+            ended_at INTEGER NOT NULL,
+            duration_secs INTEGER NOT NULL,
+            task TEXT,
+            whitelist_json TEXT NOT NULL DEFAULT '[]'
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sessions_started_at ON sessions(started_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sessions_type_started_at ON sessions(session_type, started_at DESC)"
+    )
+    conn.commit()
+    return conn
+
+
+def clean_str(val: Any, max_len: int = MAX_STRING_LEN) -> str:
+    if not isinstance(val, str):
+        return ""
+    return val.replace("\x00", "").strip()[:max_len]
+
+
+def clean_whitelist(val: Any) -> list[str]:
+    if not isinstance(val, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in val[:MAX_WHITELIST_ITEMS]:
+        s = clean_str(item, 200)
+        key = s.lower()
+        if s and key not in seen:
+            seen.add(key)
+            out.append(s)
+    return out
+
+
+def clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        n = int(val)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, n))
+
+
+def load_settings() -> dict[str, Any]:
+    ensure_data_dir()
+    defaults: dict[str, Any] = {
+        "default_whitelist": [],
+        "break_reminder_minutes": 0,
+        "sound_alerts": True,
+        "block_distractions": True,
+        "allow_temp_pass": True,
+    }
+    if SETTINGS_PATH.exists():
+        try:
+            raw = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {
+                    "default_whitelist": clean_whitelist(raw.get("default_whitelist")),
+                    "break_reminder_minutes": clamp_int(
+                        raw.get("break_reminder_minutes"), 0, 0, 180
+                    ),
+                    "sound_alerts": bool(raw.get("sound_alerts", True)),
+                    "block_distractions": bool(raw.get("block_distractions", True)),
+                    "allow_temp_pass": bool(raw.get("allow_temp_pass", True)),
+                }
+        except (OSError, ValueError):
+            pass
+
+    if LEGACY_SETTINGS_PATH.exists():
+        try:
+            raw = json.loads(LEGACY_SETTINGS_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                defaults["break_reminder_minutes"] = clamp_int(
+                    raw.get("break_reminder_minutes"), 0, 0, 180
+                )
+        except (OSError, ValueError):
+            pass
+
+    return defaults
+
+
+def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
+    ensure_data_dir()
+    cleaned = {
+        "default_whitelist": clean_whitelist(payload.get("default_whitelist")),
+        "break_reminder_minutes": clamp_int(
+            payload.get("break_reminder_minutes"), 0, 0, 180
+        ),
+        "sound_alerts": bool(payload.get("sound_alerts", True)),
+        "block_distractions": bool(payload.get("block_distractions", True)),
+        "allow_temp_pass": bool(payload.get("allow_temp_pass", True)),
+    }
+    tmp = SETTINGS_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cleaned, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, SETTINGS_PATH)
+    return cleaned
+
+
+def load_session() -> dict[str, Any]:
+    if not SESSION_PATH.exists():
+        return {}
+    try:
+        raw = json.loads(SESSION_PATH.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {}
+        now = int(time.time())
+        max_ts = now + 86400 * 7
+        focus_started_at = clamp_int(raw.get("focus_started_at"), 0, 0, max_ts)
+        paused = bool(raw.get("paused", False))
+        paused_at = clamp_int(raw.get("paused_at"), 0, 0, max_ts)
+        free_started_at = clamp_int(raw.get("free_activity_started_at"), 0, 0, max_ts)
+        free_end_at = clamp_int(raw.get("free_activity_end_at"), 0, 0, max_ts)
+        # Drop expired break sessions on load
+        if free_end_at > 0 and free_end_at <= now:
+            free_started_at = 0
+            free_end_at = 0
+        return {
+            "focus_started_at": focus_started_at,
+            "paused": paused if focus_started_at > 0 else False,
+            "paused_at": paused_at if (focus_started_at > 0 and paused) else 0,
+            "free_activity_started_at": free_started_at,
+            "free_activity_end_at": free_end_at,
+            "task_description": clean_str(raw.get("task_description"), 400),
+            "session_whitelist": clean_whitelist(raw.get("session_whitelist")),
+            "reminders_fired": clamp_int(raw.get("reminders_fired"), 0, 0, 1000),
+        }
+    except (OSError, ValueError):
+        return {}
+
+
+def save_session(payload: dict[str, Any]) -> dict[str, Any]:
+    ensure_data_dir()
+    now = int(time.time())
+    max_ts = now + 86400 * 7
+    cleaned = {
+        "focus_started_at": clamp_int(payload.get("focus_started_at"), 0, 0, max_ts),
+        "paused": bool(payload.get("paused", False)),
+        "paused_at": clamp_int(payload.get("paused_at"), 0, 0, max_ts),
+        "free_activity_started_at": clamp_int(
+            payload.get("free_activity_started_at"), 0, 0, max_ts
+        ),
+        "free_activity_end_at": clamp_int(
+            payload.get("free_activity_end_at"), 0, 0, max_ts
+        ),
+        "task_description": clean_str(payload.get("task_description"), 400),
+        "session_whitelist": clean_whitelist(payload.get("session_whitelist")),
+        "reminders_fired": clamp_int(payload.get("reminders_fired"), 0, 0, 1000),
+    }
+    tmp = SESSION_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cleaned, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, SESSION_PATH)
+    return cleaned
+
+
+def load_history_page(
+    conn: sqlite3.Connection, offset: int = 0, limit: int = 50
+) -> dict[str, Any]:
+    limit = max(1, min(500, int(limit)))
+    offset = max(0, int(offset))
+    rows = conn.execute(
+        """
+        SELECT session_type, started_at, ended_at, duration_secs, task, whitelist_json
+        FROM sessions
+        ORDER BY started_at DESC
+        LIMIT ? OFFSET ?
+        """,
+        (limit + 1, offset),
+    ).fetchall()
+
+    items = []
+    for row in rows[:limit]:
+        try:
+            whitelist = json.loads(row[5]) if row[5] else []
+            if not isinstance(whitelist, list):
+                whitelist = []
+        except ValueError:
+            whitelist = []
+        items.append(
+            {
+                "session_type": str(row[0]),
+                "started_at": int(row[1]),
+                "ended_at": int(row[2]),
+                "duration_secs": int(row[3]),
+                "task": row[4] if row[4] is not None else "",
+                "whitelist": whitelist,
+            }
+        )
+    return {"items": items, "has_more": len(rows) > limit}
+
+
+def load_analytics(conn: sqlite3.Connection) -> dict[str, Any]:
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(*),
+            COALESCE(SUM(CASE WHEN session_type = 'focus' THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN session_type = 'break' THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN session_type = 'focus' THEN duration_secs ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN session_type = 'break' THEN duration_secs ELSE 0 END), 0)
+        FROM sessions
+        """
+    ).fetchone()
+    summary = {
+        "total_sessions": int(row[0] or 0),
+        "focus_sessions": int(row[1] or 0),
+        "break_sessions": int(row[2] or 0),
+        "total_focus_secs": int(row[3] or 0),
+        "total_break_secs": int(row[4] or 0),
+    }
+
+    trend_rows = conn.execute(
+        """
+        SELECT
+            strftime('%Y-%m-%d', started_at, 'unixepoch', 'localtime') AS day,
+            COALESCE(SUM(CASE WHEN session_type = 'focus' THEN duration_secs ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN session_type = 'break' THEN duration_secs ELSE 0 END), 0)
+        FROM sessions
+        WHERE started_at >= strftime('%s', 'now', '-29 days')
+        GROUP BY day
+        ORDER BY day ASC
+        """
+    ).fetchall()
+    daily_trend = [
+        {
+            "day": str(r[0]),
+            "focus_secs": int(r[1] or 0),
+            "break_secs": int(r[2] or 0),
+        }
+        for r in trend_rows
+        if r[0]
+    ]
+
+    by_hour = [{"hour": h, "focus_secs": 0, "sessions": 0} for h in range(24)]
+    hour_rows = conn.execute(
+        """
+        SELECT
+            CAST(strftime('%H', started_at, 'unixepoch', 'localtime') AS INTEGER) AS hr,
+            COUNT(*),
+            COALESCE(SUM(duration_secs), 0)
+        FROM sessions
+        WHERE session_type = 'focus'
+        GROUP BY hr
+        ORDER BY hr ASC
+        """
+    ).fetchall()
+    for r in hour_rows:
+        hr = int(r[0]) if r[0] is not None else -1
+        if 0 <= hr < 24:
+            by_hour[hr]["sessions"] = int(r[1] or 0)
+            by_hour[hr]["focus_secs"] = int(r[2] or 0)
+
+    return {
+        "summary": summary,
+        "daily_trend": daily_trend,
+        "focus_hour_distribution": by_hour,
+    }
+
+
+def append_session(conn: sqlite3.Connection, payload: dict[str, Any]) -> bool:
+    session_type = clean_str(payload.get("session_type"), 20)
+    if session_type not in ("focus", "break"):
+        return False
+    now = int(time.time())
+    max_ts = now + 86400
+    started_at = clamp_int(payload.get("started_at"), 0, 1, max_ts)
+    ended_at = clamp_int(payload.get("ended_at"), now, started_at, max_ts)
+    duration_secs = clamp_int(
+        payload.get("duration_secs"), max(0, ended_at - started_at), 0, 86400 * 7
+    )
+    if duration_secs < 10:
+        return False
+    task = clean_str(payload.get("task"), 400) if session_type == "focus" else None
+    if task == "":
+        task = None
+    whitelist = clean_whitelist(payload.get("whitelist")) if session_type == "focus" else []
+    conn.execute(
+        """
+        INSERT INTO sessions (
+            session_type, started_at, ended_at, duration_secs, task, whitelist_json
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            session_type,
+            started_at,
+            ended_at,
+            duration_secs,
+            task,
+            json.dumps(whitelist),
+        ),
+    )
+    conn.commit()
+    return True
+
+
+def read_stdin_json() -> dict[str, Any]:
+    raw = sys.stdin.read()
+    if not raw.strip():
+        return {}
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("JSON object expected")
+    return parsed
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print(json.dumps({"error": "missing command"}))
+        return 1
+
+    cmd = sys.argv[1]
+    try:
+        if cmd == "load":
+            conn = open_db()
+            try:
+                out = {
+                    "settings": load_settings(),
+                    "session": load_session(),
+                    "history": load_history_page(conn, 0, 50),
+                    "analytics": load_analytics(conn),
+                }
+            finally:
+                conn.close()
+            print(json.dumps(out))
+            return 0
+
+        if cmd == "save-settings":
+            payload = read_stdin_json()
+            saved = save_settings(payload)
+            print(json.dumps({"ok": True, "settings": saved}))
+            return 0
+
+        if cmd == "save-session":
+            payload = read_stdin_json()
+            saved = save_session(payload)
+            print(json.dumps({"ok": True, "session": saved}))
+            return 0
+
+        if cmd == "append-session":
+            payload = read_stdin_json()
+            conn = open_db()
+            try:
+                recorded = append_session(conn, payload)
+                out = {
+                    "ok": True,
+                    "recorded": recorded,
+                    "history": load_history_page(conn, 0, 50),
+                    "analytics": load_analytics(conn),
+                }
+            finally:
+                conn.close()
+            print(json.dumps(out))
+            return 0
+
+        if cmd == "history-page":
+            offset = clamp_int(sys.argv[2] if len(sys.argv) > 2 else 0, 0, 0, 1000000)
+            limit = clamp_int(sys.argv[3] if len(sys.argv) > 3 else 50, 50, 1, 500)
+            conn = open_db()
+            try:
+                out = load_history_page(conn, offset, limit)
+            finally:
+                conn.close()
+            print(json.dumps(out))
+            return 0
+
+        if cmd == "analytics":
+            conn = open_db()
+            try:
+                out = load_analytics(conn)
+            finally:
+                conn.close()
+            print(json.dumps(out))
+            return 0
+
+        print(json.dumps({"error": f"unknown command: {cmd}"}))
+        return 1
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

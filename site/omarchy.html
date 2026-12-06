@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Focus Must for Omarchy — Hyprland + Quickshell 原生专注插件</title>
+<meta name="description" id="meta-desc" content="Focus Must 的 Omarchy Shell 插件：状态栏计时器、多屏幕图层遮蔽、系统级新开应用拦截、可配置临时放行与本地 SQLite 统计分析。免费开源（MIT）。" />
+<meta property="og:title" content="Focus Must for Omarchy — Hyprland + Quickshell 原生专注插件" />
+<meta property="og:description" content="Omarchy 状态栏原生专注插件：多屏幕图层遮蔽、新开非白名单应用拦截、休息提醒与统计分析。" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://cretu.github.io/focus-must/omarchy.html" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cg fill='%23d97757'%3E%3Crect x='21.5' y='3' width='5' height='15' rx='2.5'/%3E%3Crect x='21.5' y='3' width='5' height='15' rx='2.5' transform='rotate(90 24 24)'/%3E%3Crect x='21.5' y='3' width='5' height='15' rx='2.5' transform='rotate(180 24 24)'/%3E%3Crect x='21.5' y='3' width='5' height='15' rx='2.5' transform='rotate(270 24 24)'/%3E%3Crect x='21.5' y='6.5' width='5' height='11.5' rx='2.5' transform='rotate(45 24 24)'/%3E%3Crect x='21.5' y='6.5' width='5' height='11.5' rx='2.5' transform='rotate(135 24 24)'/%3E%3Crect x='21.5' y='6.5' width='5' height='11.5' rx='2.5' transform='rotate(225 24 24)'/%3E%3Crect x='21.5' y='6.5' width='5' height='11.5' rx='2.5' transform='rotate(315 24 24)'/%3E%3C/g%3E%3C/svg%3E" />
+<style>
+:root {
+  --clay: #d97757;
+  --clay-strong: #c65d3f;
+  --clay-deep: #a54a32;
+  --bg: #faf9f5;
+  --bg-soft: #f5f3ec;
+  --surface: #ffffff;
+  --surface-2: #f0eee6;
+  --code-bg: #1e1d1b;
+  --code-fg: #faf9f5;
+  --text: #262624;
+  --text-2: rgba(38, 38, 36, 0.68);
+  --text-3: rgba(38, 38, 36, 0.48);
+  --border: rgba(38, 38, 36, 0.1);
+  --border-2: rgba(38, 38, 36, 0.16);
+  --shadow: 0 24px 70px -28px rgba(38, 38, 36, 0.35);
+  --nav-bg: rgba(250, 249, 245, 0.82);
+  --serif: ui-serif, "New York", "Iowan Old Style", Georgia, "Songti SC", "Noto Serif SC", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #262624;
+    --bg-soft: #21201e;
+    --surface: #30302e;
+    --surface-2: #3a3937;
+    --code-bg: #181715;
+    --code-fg: #faf9f5;
+    --text: #faf9f5;
+    --text-2: rgba(250, 249, 245, 0.68);
+    --text-3: rgba(250, 249, 245, 0.46);
+    --border: rgba(250, 249, 245, 0.1);
+    --border-2: rgba(250, 249, 245, 0.18);
+    --shadow: 0 24px 70px -28px rgba(0, 0, 0, 0.7);
+    --nav-bg: rgba(38, 38, 36, 0.82);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #262624;
+  --bg-soft: #21201e;
+  --surface: #30302e;
+  --surface-2: #3a3937;
+  --code-bg: #181715;
+  --code-fg: #faf9f5;
+  --text: #faf9f5;
+  --text-2: rgba(250, 249, 245, 0.68);
+  --text-3: rgba(250, 249, 245, 0.46);
+  --border: rgba(250, 249, 245, 0.1);
+  --border-2: rgba(250, 249, 245, 0.18);
+  --shadow: 0 24px 70px -28px rgba(0, 0, 0, 0.7);
+  --nav-bg: rgba(38, 38, 36, 0.82);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+::selection { background: rgba(217, 119, 87, 0.3); }
+a { color: inherit; text-decoration: none; }
+img, svg { display: block; }
+code, pre { font-family: var(--mono); }
+
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+/* Nav */
+.nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: var(--nav-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border-bottom: 1px solid var(--border);
+}
+.nav-inner { display: flex; align-items: center; gap: 24px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 19px; font-weight: 600; letter-spacing: 0.2px; white-space: nowrap; }
+.brand svg { width: 24px; height: 24px; color: var(--clay); flex-shrink: 0; }
+.nav-links { display: flex; gap: 22px; font-size: 14px; color: var(--text-2); margin-left: 8px; }
+.nav-links a { white-space: nowrap; }
+.nav-links a:hover, .nav-links a.is-current { color: var(--text); font-weight: 600; }
+.nav-spacer { flex: 1; }
+.nav-actions { display: flex; align-items: center; gap: 8px; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 34px; min-width: 34px; padding: 0; border-radius: 9px; border: 1px solid var(--border-2);
+  background: transparent; color: var(--text-2); cursor: pointer; transition: all 0.15s ease;
+  font-family: var(--sans); font-size: 12.5px; font-weight: 600;
+}
+.icon-btn:hover { color: var(--text); border-color: var(--text-3); }
+.lang-btn { padding: 0 10px; letter-spacing: 0.5px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 18px; border-radius: 10px; font-size: 14px; font-weight: 600;
+  border: 1px solid transparent; cursor: pointer; transition: all 0.16s ease;
+  white-space: nowrap;
+}
+.btn-primary { background: var(--clay); color: #fff; box-shadow: 0 10px 24px -10px rgba(217, 119, 87, 0.65); }
+.btn-primary:hover { background: var(--clay-strong); transform: translateY(-1px); }
+.btn-ghost { border-color: var(--border-2); color: var(--text); }
+.btn-ghost:hover { border-color: var(--text-3); }
+.btn-lg { padding: 13px 26px; font-size: 16px; border-radius: 12px; }
+
+/* Hero */
+.hero { padding: 132px 0 42px; text-align: center; position: relative; }
+.hero::before {
+  content: ""; position: absolute; inset: -200px 0 0;
+  background:
+    radial-gradient(560px 300px at 22% 8%, rgba(217, 119, 87, 0.12), transparent 70%),
+    radial-gradient(560px 300px at 80% 4%, rgba(217, 119, 87, 0.08), transparent 70%);
+  pointer-events: none;
+}
+.hero > * { position: relative; }
+.pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 13px; font-weight: 600; color: var(--clay-deep);
+  background: rgba(217, 119, 87, 0.12); border: 1px solid rgba(217, 119, 87, 0.25);
+  padding: 5px 14px; border-radius: 999px; margin-bottom: 24px;
+}
+:root[data-theme="dark"] .pill { color: #e8a180; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pill { color: #e8a180; } }
+.hero h1 {
+  font-family: var(--serif); font-size: clamp(32px, 5.8vw, 58px);
+  line-height: 1.18; letter-spacing: -0.5px; font-weight: 600;
+  max-width: 860px; margin: 0 auto 20px;
+}
+.hero h1 em { font-style: normal; color: var(--clay); }
+.hero p.lead { font-size: clamp(15px, 2.1vw, 18.5px); color: var(--text-2); max-width: 680px; margin: 0 auto 30px; }
+.cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 14px; }
+.hero .fine { font-size: 13px; color: var(--text-3); padding: 0 12px; }
+
+/* Code install box */
+.cmd-box {
+  max-width: 720px; margin: 28px auto 0;
+  display: flex; align-items: center; gap: 12px; justify-content: space-between;
+  background: var(--code-bg); color: var(--code-fg);
+  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px;
+  padding: 13px 16px 13px 20px; text-align: left;
+  box-shadow: var(--shadow);
+}
+.cmd-box code {
+  font-size: 13.5px; color: #f4ece6; overflow-x: auto; white-space: nowrap; flex: 1;
+}
+.copy-btn {
+  border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.08);
+  color: #fff; font-family: var(--sans); font-size: 12.5px; font-weight: 600;
+  padding: 6px 12px; border-radius: 8px; cursor: pointer; flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+.copy-btn:hover { background: rgba(217, 119, 87, 0.35); border-color: var(--clay); }
+
+/* Omarchy Live Shell Mockup */
+.shell-stage { max-width: 960px; margin: 44px auto 0; }
+.shell-mock {
+  background: #171615; color: #faf9f5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px; overflow: hidden; box-shadow: var(--shadow);
+}
+.omarchy-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 9px 16px; background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09); font-size: 12.5px;
+}
+.bar-group { display: flex; align-items: center; gap: 10px; }
+.bar-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06); color: rgba(250, 249, 245, 0.85);
+}
+.bar-pill.active {
+  background: rgba(217, 119, 87, 0.22); border: 1px solid rgba(217, 119, 87, 0.55);
+  color: #f3ae92; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.monitors-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 18px; padding: 22px;
+  background: radial-gradient(circle at 20% 20%, rgba(217, 119, 87, 0.08), transparent 55%), #1b1a18;
+}
+.monitor-card {
+  border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #232220; padding: 18px; text-align: left; display: flex; flex-direction: column; gap: 12px;
+}
+.monitor-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: rgba(250, 249, 245, 0.56); font-family: var(--mono);
+}
+.status-chip {
+  font-family: var(--sans); font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 999px;
+}
+.status-ok { background: rgba(74, 222, 128, 0.14); color: #86efac; }
+.status-shield { background: rgba(217, 119, 87, 0.22); color: #f3ae92; }
+.monitor-body {
+  border-radius: 10px; padding: 16px; min-height: 170px;
+  display: flex; flex-direction: column; justify-content: center; gap: 10px;
+}
+.monitor-body.allowed { background: #181715; border: 1px solid rgba(255, 255, 255, 0.08); }
+.monitor-body.shielded {
+  background: rgba(20, 19, 17, 0.94); border: 1px solid rgba(217, 119, 87, 0.45);
+  text-align: center; align-items: center;
+}
+.shield-title { font-family: var(--serif); font-size: 16px; font-weight: 600; }
+.shield-timer { font-size: 28px; font-weight: 700; color: var(--clay); font-variant-numeric: tabular-nums; line-height: 1; }
+.shield-app {
+  font-size: 11.5px; padding: 3px 10px; border-radius: 7px;
+  background: rgba(239, 68, 68, 0.18); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5;
+}
+.shield-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+.mini-btn {
+  font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16); color: rgba(250, 249, 245, 0.85);
+}
+.mini-btn.primary { background: var(--clay); border-color: var(--clay); color: #fff; }
+.code-line { font-family: var(--mono); font-size: 12px; color: rgba(250, 249, 245, 0.72); }
+
+/* Sections */
+section { padding: 78px 0; }
+.eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 2.5px; color: var(--clay); text-transform: uppercase; text-align: center; margin-bottom: 14px; }
+.sec-title { font-family: var(--serif); font-size: clamp(26px, 4vw, 40px); font-weight: 600; text-align: center; letter-spacing: -0.3px; margin-bottom: 14px; }
+.sec-sub { text-align: center; color: var(--text-2); max-width: 600px; margin: 0 auto 48px; }
+
+.feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.feat {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  padding: 26px 24px; transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.feat:hover { transform: translateY(-4px); border-color: rgba(217, 119, 87, 0.4); box-shadow: 0 18px 44px -22px rgba(38, 38, 36, 0.35); }
+.feat .ic {
+  width: 42px; height: 42px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+  background: rgba(217, 119, 87, 0.13); color: var(--clay); margin-bottom: 16px;
+}
+.feat .ic svg { width: 22px; height: 22px; }
+.feat h3 { font-size: 17px; font-weight: 650; margin-bottom: 7px; }
+.feat p { font-size: 14px; color: var(--text-2); overflow-wrap: break-word; }
+
+.docs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.doc-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px;
+}
+.doc-card h3 { font-family: var(--serif); font-size: 20px; font-weight: 600; margin-bottom: 10px; }
+.doc-card p { font-size: 14px; color: var(--text-2); margin-bottom: 14px; }
+.doc-card pre {
+  background: var(--code-bg); color: var(--code-fg);
+  padding: 14px 16px; border-radius: 12px; font-size: 12.5px; line-height: 1.6;
+  overflow-x: auto;
+}
+.doc-card ul { list-style: none; display: grid; gap: 8px; }
+.doc-card li { font-size: 14px; color: var(--text-2); display: flex; gap: 8px; align-items: baseline; }
+.doc-card li strong { color: var(--text); }
+
+.soft-band { background: var(--bg-soft); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+
+.oss { text-align: center; }
+.oss-band {
+  background: linear-gradient(140deg, rgba(217, 119, 87, 0.14), rgba(217, 119, 87, 0.05));
+  border: 1px solid rgba(217, 119, 87, 0.3); border-radius: 24px;
+  padding: 58px 32px;
+}
+.oss h2 { font-family: var(--serif); font-size: clamp(24px, 3.8vw, 36px); font-weight: 600; margin-bottom: 14px; }
+.oss p { color: var(--text-2); max-width: 580px; margin: 0 auto 28px; }
+.badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 24px; }
+.badge { font-size: 12.5px; font-weight: 600; color: var(--text-2); border: 1px solid var(--border-2); border-radius: 999px; padding: 5px 14px; white-space: nowrap; }
+
+footer { border-top: 1px solid var(--border); padding: 38px 0 46px; }
+.foot { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.foot .brand { font-size: 16px; }
+.foot .brand svg { width: 19px; height: 19px; }
+.foot-spacer { flex: 1; }
+.foot-links { display: flex; gap: 20px; font-size: 13.5px; color: var(--text-3); flex-wrap: wrap; }
+.foot-links a:hover { color: var(--text); }
+.copyright { font-size: 12.5px; color: var(--text-3); width: 100%; margin-top: 10px; }
+
+@media (max-width: 900px) {
+  .feat-grid, .docs-grid, .monitors-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  .wrap { padding: 0 18px; }
+  .nav-inner { height: 56px; gap: 8px; }
+  .nav-links { display: none; }
+  .hero { padding: 102px 0 24px; }
+  .cmd-box { flex-direction: column; align-items: stretch; }
+  .copy-btn { align-self: flex-end; }
+  section { padding: 56px 0; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="mark">
+      <rect x="21.5" y="3" width="5" height="15" rx="2.5"/>
+      <rect x="21.5" y="3" width="5" height="15" rx="2.5" transform="rotate(90 24 24)"/>
+      <rect x="21.5" y="3" width="5" height="15" rx="2.5" transform="rotate(180 24 24)"/>
+      <rect x="21.5" y="3" width="5" height="15" rx="2.5" transform="rotate(270 24 24)"/>
+      <rect x="21.5" y="6.5" width="5" height="11.5" rx="2.5" transform="rotate(45 24 24)"/>
+      <rect x="21.5" y="6.5" width="5" height="11.5" rx="2.5" transform="rotate(135 24 24)"/>
+      <rect x="21.5" y="6.5" width="5" height="11.5" rx="2.5" transform="rotate(225 24 24)"/>
+      <rect x="21.5" y="6.5" width="5" height="11.5" rx="2.5" transform="rotate(315 24 24)"/>
+    </g>
+  </defs>
+</svg>
+
+<nav class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 48 48" fill="currentColor"><use href="#mark"/></svg>
+      Focus Must
+    </a>
+    <div class="nav-links">
+      <a href="index.html" data-i18n="nav.macos">macOS 版</a>
+      <a href="omarchy.html" class="is-current" data-i18n="nav.omarchy">Omarchy 插件</a>
+      <a href="#features" data-i18n="nav.features">功能</a>
+      <a href="#install" data-i18n="nav.install">安装与命令</a>
+    </div>
+    <div class="nav-spacer"></div>
+    <div class="nav-actions">
+      <button class="icon-btn lang-btn" id="lang-toggle" aria-label="Switch language">EN</button>
+      <button class="icon-btn" id="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+      <a class="icon-btn" href="https://github.com/Cretu/omarchy-focus-must" target="_blank" rel="noopener" aria-label="Plugin GitHub">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.53-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.35.78 1.05.78 2.12v3.14c0 .3.2.66.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+      </a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="pill">
+      <svg width="13" height="13" viewBox="0 0 48 48" fill="currentColor"><use href="#mark"/></svg>
+      <span data-i18n="hero.pill">Omarchy Shell 原生插件 · Hyprland + Quickshell</span>
+    </div>
+    <h1 data-i18n-html="hero.title">把 Focus Must 带到<br/><em>Omarchy</em> 桌面</h1>
+    <p class="lead" data-i18n="hero.lead">为 Omarchy 状态栏与 Hyprland 合成器原生打造：状态栏实时计时、多屏幕独立图层遮蔽、新开非白名单应用系统级阻止，以及可配置的临时放行策略。</p>
+    <div class="cta-row">
+      <a class="btn btn-primary btn-lg" href="https://github.com/Cretu/omarchy-focus-must" target="_blank" rel="noopener" data-i18n="hero.repoBtn">插件仓库 (GitHub)</a>
+      <a class="btn btn-ghost btn-lg" href="index.html" data-i18n="hero.macBtn">返回 macOS 主页</a>
+    </div>
+    <p class="fine" data-i18n="hero.fine">插件 ID: io.github.cretu.focus-must · MIT 开源 · 共享 ~/.focusmust/history.db</p>
+
+    <div class="cmd-box">
+      <code id="install-cmd">omarchy plugin add https://github.com/Cretu/omarchy-focus-must.git --enable</code>
+      <button class="copy-btn" type="button" data-copy-target="install-cmd" data-i18n="btn.copy">复制命令</button>
+    </div>
+  </div>
+
+  <div class="wrap shell-stage">
+    <div class="shell-mock" aria-label="Omarchy Bar and Multi-monitor Shield preview">
+      <div class="omarchy-bar">
+        <div class="bar-group">
+          <span class="bar-pill">󰣇 Omarchy</span>
+          <span class="bar-pill">1 · 2 · 11</span>
+        </div>
+        <div class="bar-group">
+          <span class="bar-pill active">󰓾 24:18</span>
+          <span class="bar-pill">󰕾 75%</span>
+        </div>
+      </div>
+      <div class="monitors-grid">
+        <div class="monitor-card">
+          <div class="monitor-head">
+            <span>eDP-1 · workspace 1</span>
+            <span class="status-chip status-ok" data-i18n="mock.okBadge">允许工作</span>
+          </div>
+          <div class="monitor-body allowed">
+            <div class="code-line">$ nvim Service.qml</div>
+            <div class="code-line" style="color: #86efac;">✓ foot · whitelisted</div>
+            <div class="code-line" style="opacity: 0.55;" data-i18n="mock.okHint">白名单应用正常使用，键盘焦点不受干扰</div>
+          </div>
+        </div>
+        <div class="monitor-card">
+          <div class="monitor-head">
+            <span>HDMI-A-1 · workspace 11</span>
+            <span class="status-chip status-shield" data-i18n="mock.shieldBadge">图层遮蔽中</span>
+          </div>
+          <div class="monitor-body shielded">
+            <div class="shield-title" data-i18n="mock.shieldTitle">前台显示了非白名单应用</div>
+            <div class="shield-timer">24:18</div>
+            <div class="shield-app">Google Chrome (google-chrome)</div>
+            <div class="shield-actions">
+              <span class="mini-btn primary" data-i18n="mock.hide">收起该应用</span>
+              <span class="mini-btn" data-i18n="mock.pause">暂停专注</span>
+              <span class="mini-btn" data-i18n="mock.temp">临时开启 2 分钟</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="eyebrow">Capabilities</div>
+    <h2 class="sec-title" data-i18n="feat.title">为 Hyprland 多屏工作流打造</h2>
+    <p class="sec-sub" data-i18n="feat.sub">不只是简单提醒，而是从窗口合成器到状态栏的完整闭环。</p>
+    <div class="feat-grid">
+      <div class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+        <h3 data-i18n="feat.1.t">多屏幕独立图层遮蔽</h3>
+        <p data-i18n="feat.1.d">按每块显示器当前激活的工作区（含特殊工作区）独立检测，仅遮蔽显示非白名单应用的屏幕，不抢占白名单屏幕焦点。</p>
+      </div>
+      <div class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="M15 9l-6 6M9 9l6 6"/></svg></div>
+        <h3 data-i18n="feat.2.t">新开应用系统级阻止</h3>
+        <p data-i18n="feat.2.d">监听 Hyprland openwindow 事件，专注期间新打开的非白名单窗口会直接关闭阻止，并发送桌面通知提示。</p>
+      </div>
+      <div class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+        <h3 data-i18n="feat.3.t">可配置的临时开启开关</h3>
+        <p data-i18n="feat.3.d">可在设置中自由开启或关闭「临时开启 2 分钟」；关闭后遮蔽层、通知按钮与 IPC 均不再提供临时放行入口。</p>
+      </div>
+      <div class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/></svg></div>
+        <h3 data-i18n="feat.4.t">原生状态栏与键盘面板</h3>
+        <p data-i18n="feat.4.d">基于 Omarchy KeyboardPanel 与 WidgetButton，遵循系统主题、RTL 与横竖状态栏布局，支持左右键快捷操作。</p>
+      </div>
+      <div class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 15l4-5 3 3 5-7"/></svg></div>
+        <h3 data-i18n="feat.5.t">记录与趋势分析</h3>
+        <p data-i18n="feat.5.d">内置历史记录筛选、按天分组、累计专注/休息统计、30 天趋势图与 24 小时专注时段分布。</p>
+      </div>
+      <div class="feat">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg></div>
+        <h3 data-i18n="feat.6.t">本地 SQLite 共享存储</h3>
+        <p data-i18n="feat.6.d">复用 ~/.focusmust/history.db，插件设置与进行中会话自动持久化，随 Omarchy 语言在中文与英文间实时切换。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="soft-band">
+  <div class="wrap">
+    <div class="eyebrow">Install &amp; CLI</div>
+    <h2 class="sec-title" data-i18n="docs.title">安装、卸载与 IPC 控制</h2>
+    <p class="sec-sub" data-i18n="docs.sub">一条命令即可从 GitHub 仓库安装，并可通过 omarchy-shell 绑定到 Hyprland 快捷键。</p>
+
+    <div class="docs-grid">
+      <div class="doc-card">
+        <h3 data-i18n="docs.installTitle">安装与卸载</h3>
+        <p data-i18n="docs.installDesc">插件安装于 ~/.config/omarchy/plugins/io.github.cretu.focus-must/，可随时启用、调整位置或彻底移除。</p>
+        <pre><code># 安装并启用到状态栏右侧
+omarchy plugin add https://github.com/Cretu/omarchy-focus-must.git --enable
+
+# 禁用并卸载
+omarchy plugin disable io.github.cretu.focus-must
+omarchy plugin remove io.github.cretu.focus-must --yes</code></pre>
+      </div>
+
+      <div class="doc-card">
+        <h3 data-i18n="docs.ipcTitle">Shell IPC 与快捷键</h3>
+        <p data-i18n="docs.ipcDesc">通过 omarchy-shell 控制面板开关、启动专注、暂停/恢复与查询状态。</p>
+        <pre><code>omarchy-shell shell toggle io.github.cretu.focus-must
+omarchy-shell io.github.cretu.focus-must status
+omarchy-shell io.github.cretu.focus-must start "Code review" "foot,code"
+omarchy-shell io.github.cretu.focus-must pause
+omarchy-shell io.github.cretu.focus-must resume
+omarchy-shell io.github.cretu.focus-must stop</code></pre>
+      </div>
+
+      <div class="doc-card">
+        <h3 data-i18n="docs.depsTitle">运行依赖</h3>
+        <ul>
+          <li><strong>Omarchy Shell</strong> — <span data-i18n="docs.dep1">Quickshell + Hyprland 与 omarchy-notification-send</span></li>
+          <li><strong>Python 3</strong> — <span data-i18n="docs.dep2">仅使用标准库 sqlite3 / json，无需额外 pip 包</span></li>
+          <li><strong>paplay / pw-play</strong> — <span data-i18n="docs.dep3">可选，用于播放系统提示音（FreeDesktop stereo 音频）</span></li>
+        </ul>
+      </div>
+
+      <div class="doc-card">
+        <h3 data-i18n="docs.filesTitle">本地数据路径</h3>
+        <ul>
+          <li><strong>~/.focusmust/history.db</strong> — <span data-i18n="docs.file1">专注与休息会话记录（与桌面版一致）</span></li>
+          <li><strong>~/.focusmust/omarchy-settings.json</strong> — <span data-i18n="docs.file2">默认白名单、休息提醒、拦截与临时开启开关</span></li>
+          <li><strong>~/.focusmust/omarchy-session.json</strong> — <span data-i18n="docs.file3">进行中会话断点状态（Shell 重启不丢计时）</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="oss">
+  <div class="wrap">
+    <div class="oss-band">
+      <h2 data-i18n="oss.title">独立仓库与主仓库同步开源</h2>
+      <p data-i18n="oss.p">插件可作为独立 Omarchy 插件仓库直接安装，同时源码同步收录在 Focus Must 主仓库的 omarchy-plugin 目录中，均采用 MIT 许可证。</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href="https://github.com/Cretu/omarchy-focus-must" target="_blank" rel="noopener" data-i18n="oss.pluginRepo">打开插件仓库</a>
+        <a class="btn btn-ghost btn-lg" href="https://github.com/Cretu/focus-must/tree/main/omarchy-plugin" target="_blank" rel="noopener" data-i18n="oss.monoRepo">查看主仓库源码</a>
+      </div>
+      <div class="badges">
+        <span class="badge">MIT License</span>
+        <span class="badge">Omarchy Quattro</span>
+        <span class="badge">Hyprland</span>
+        <span class="badge">Quickshell</span>
+        <span class="badge">SQLite</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 48 48" fill="currentColor" style="color:var(--clay)"><use href="#mark"/></svg>
+      Focus Must
+    </a>
+    <div class="foot-spacer"></div>
+    <div class="foot-links">
+      <a href="index.html" data-i18n="footer.home">macOS 主页</a>
+      <a href="https://github.com/Cretu/omarchy-focus-must" target="_blank" rel="noopener" data-i18n="footer.pluginRepo">Omarchy 插件仓库</a>
+      <a href="https://github.com/Cretu/focus-must" target="_blank" rel="noopener">Focus Must GitHub</a>
+      <a href="https://github.com/Cretu/omarchy-focus-must/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="footer.license">许可证</a>
+    </div>
+    <div class="copyright" data-i18n="footer.copy">© 2026 Focus Must contributors · 基于 MIT 许可证开源 · 先想清楚要做什么，再开始</div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  var I18N = {
+    zh: {
+      "meta.title": "Focus Must for Omarchy — Hyprland + Quickshell 原生专注插件",
+      "meta.desc": "Focus Must 的 Omarchy Shell 插件：状态栏计时器、多屏幕图层遮蔽、系统级新开应用拦截、可配置临时放行与本地 SQLite 统计分析。",
+      "nav.macos": "macOS 版",
+      "nav.omarchy": "Omarchy 插件",
+      "nav.features": "功能",
+      "nav.install": "安装与命令",
+      "hero.pill": "Omarchy Shell 原生插件 · Hyprland + Quickshell",
+      "hero.title": "把 Focus Must 带到<br/><em>Omarchy</em> 桌面",
+      "hero.lead": "为 Omarchy 状态栏与 Hyprland 合成器原生打造：状态栏实时计时、多屏幕独立图层遮蔽、新开非白名单应用系统级阻止，以及可配置的临时放行策略。",
+      "hero.repoBtn": "插件仓库 (GitHub)",
+      "hero.macBtn": "返回 macOS 主页",
+      "hero.fine": "插件 ID: io.github.cretu.focus-must · MIT 开源 · 共享 ~/.focusmust/history.db",
+      "btn.copy": "复制命令",
+      "btn.copied": "已复制",
+      "mock.okBadge": "允许工作",
+      "mock.okHint": "白名单应用正常使用，键盘焦点不受干扰",
+      "mock.shieldBadge": "图层遮蔽中",
+      "mock.shieldTitle": "前台显示了非白名单应用",
+      "mock.hide": "收起该应用",
+      "mock.pause": "暂停专注",
+      "mock.temp": "临时开启 2 分钟",
+      "feat.title": "为 Hyprland 多屏工作流打造",
+      "feat.sub": "不只是简单提醒，而是从窗口合成器到状态栏的完整闭环。",
+      "feat.1.t": "多屏幕独立图层遮蔽",
+      "feat.1.d": "按每块显示器当前激活的工作区（含特殊工作区）独立检测，仅遮蔽显示非白名单应用的屏幕，不抢占白名单屏幕焦点。",
+      "feat.2.t": "新开应用系统级阻止",
+      "feat.2.d": "监听 Hyprland openwindow 事件，专注期间新打开的非白名单窗口会直接关闭阻止，并发送桌面通知提示。",
+      "feat.3.t": "可配置的临时开启开关",
+      "feat.3.d": "可在设置中自由开启或关闭「临时开启 2 分钟」；关闭后遮蔽层、通知按钮与 IPC 均不再提供临时放行入口。",
+      "feat.4.t": "原生状态栏与键盘面板",
+      "feat.4.d": "基于 Omarchy KeyboardPanel 与 WidgetButton，遵循系统主题、RTL 与横竖状态栏布局，支持左右键快捷操作。",
+      "feat.5.t": "记录与趋势分析",
+      "feat.5.d": "内置历史记录筛选、按天分组、累计专注/休息统计、30 天趋势图与 24 小时专注时段分布。",
+      "feat.6.t": "本地 SQLite 共享存储",
+      "feat.6.d": "复用 ~/.focusmust/history.db，插件设置与进行中会话自动持久化，随 Omarchy 语言在中文与英文间实时切换。",
+      "docs.title": "安装、卸载与 IPC 控制",
+      "docs.sub": "一条命令即可从 GitHub 仓库安装，并可通过 omarchy-shell 绑定到 Hyprland 快捷键。",
+      "docs.installTitle": "安装与卸载",
+      "docs.installDesc": "插件安装于 ~/.config/omarchy/plugins/io.github.cretu.focus-must/，可随时启用、调整位置或彻底移除。",
+      "docs.ipcTitle": "Shell IPC 与快捷键",
+      "docs.ipcDesc": "通过 omarchy-shell 控制面板开关、启动专注、暂停/恢复与查询状态。",
+      "docs.depsTitle": "运行依赖",
+      "docs.dep1": "Quickshell + Hyprland 与 omarchy-notification-send",
+      "docs.dep2": "仅使用标准库 sqlite3 / json，无需额外 pip 包",
+      "docs.dep3": "可选，用于播放系统提示音（FreeDesktop stereo 音频）",
+      "docs.filesTitle": "本地数据路径",
+      "docs.file1": "专注与休息会话记录（与桌面版一致）",
+      "docs.file2": "默认白名单、休息提醒、拦截与临时开启开关",
+      "docs.file3": "进行中会话断点状态（Shell 重启不丢计时）",
+      "oss.title": "独立仓库与主仓库同步开源",
+      "oss.p": "插件可作为独立 Omarchy 插件仓库直接安装，同时源码同步收录在 Focus Must 主仓库的 omarchy-plugin 目录中，均采用 MIT 许可证。",
+      "oss.pluginRepo": "打开插件仓库",
+      "oss.monoRepo": "查看主仓库源码",
+      "footer.home": "macOS 主页",
+      "footer.pluginRepo": "Omarchy 插件仓库",
+      "footer.license": "许可证",
+      "footer.copy": "© 2026 Focus Must contributors · 基于 MIT 许可证开源 · 先想清楚要做什么，再开始",
+      "a11y.theme": "切换明暗主题",
+      "a11y.lang": "Switch to English"
+    },
+    en: {
+      "meta.title": "Focus Must for Omarchy — Native Hyprland + Quickshell Plugin",
+      "meta.desc": "Focus Must plugin for Omarchy Shell: bar timer, multi-monitor layer shield, compositor-level launch blocking, configurable temporary pass, and local SQLite analytics.",
+      "nav.macos": "macOS App",
+      "nav.omarchy": "Omarchy Plugin",
+      "nav.features": "Features",
+      "nav.install": "Install & CLI",
+      "hero.pill": "Native Omarchy Shell Plugin · Hyprland + Quickshell",
+      "hero.title": "Bring Focus Must to<br/>the <em>Omarchy</em> desktop",
+      "hero.lead": "Built natively for the Omarchy bar and Hyprland: live bar timer, per-display layer shields, compositor-level blocking for newly launched apps, and a user-controlled temporary pass policy.",
+      "hero.repoBtn": "Plugin Repository",
+      "hero.macBtn": "macOS App Home",
+      "hero.fine": "Plugin ID: io.github.cretu.focus-must · MIT License · Shares ~/.focusmust/history.db",
+      "btn.copy": "Copy",
+      "btn.copied": "Copied",
+      "mock.okBadge": "Allowed",
+      "mock.okHint": "Whitelisted workspace stays unobstructed and keeps keyboard focus",
+      "mock.shieldBadge": "Shielded",
+      "mock.shieldTitle": "Non-whitelisted app in foreground",
+      "mock.hide": "Minimize App",
+      "mock.pause": "Pause Focus",
+      "mock.temp": "Allow 2m",
+      "feat.title": "Built for multi-monitor Hyprland",
+      "feat.sub": "More than a passive timer — end-to-end enforcement across displays and launches.",
+      "feat.1.t": "Per-display layer shield",
+      "feat.1.d": "Checks each monitor's active workspace independently (including special workspaces) and covers only screens showing non-whitelisted foreground apps.",
+      "feat.2.t": "System-level launch blocking",
+      "feat.2.d": "Listens to Hyprland openwindow events and immediately closes newly opened non-whitelisted windows with a clean desktop notification.",
+      "feat.3.t": "Configurable temporary pass",
+      "feat.3.d": "Toggle Allow temporary pass (2m) in Settings. When disabled, temporary unlock buttons are hidden from shields, notifications, and IPC.",
+      "feat.4.t": "Native bar & keyboard panel",
+      "feat.4.d": "Built on Omarchy KeyboardPanel and WidgetButton; adapts to themes, RTL layouts, and horizontal/vertical bars.",
+      "feat.5.t": "History & analytics",
+      "feat.5.d": "Filterable day-grouped session history, cumulative totals, 30-day trend chart, and 24-hour focus distribution.",
+      "feat.6.t": "Local SQLite storage",
+      "feat.6.d": "Shares ~/.focusmust/history.db with the desktop app, persists active sessions across shell restarts, and switches EN / zh-CN live.",
+      "docs.title": "Install, remove & IPC control",
+      "docs.sub": "Install straight from GitHub in one command and bind actions to Hyprland shortcuts via omarchy-shell.",
+      "docs.installTitle": "Install & Remove",
+      "docs.installDesc": "Installed under ~/.config/omarchy/plugins/io.github.cretu.focus-must/ with clean CLI lifecycle management.",
+      "docs.ipcTitle": "Shell IPC & Keybinds",
+      "docs.ipcDesc": "Control the panel, focus sessions, and status queries from scripts or Hyprland bindings.",
+      "docs.depsTitle": "Dependencies",
+      "docs.dep1": "Quickshell + Hyprland and omarchy-notification-send",
+      "docs.dep2": "Standard library sqlite3 / json only — no pip packages required",
+      "docs.dep3": "Optional audio alerts using FreeDesktop stereo sound files",
+      "docs.filesTitle": "Local Data Files",
+      "docs.file1": "Focus and break session records (shared with desktop app)",
+      "docs.file2": "Default whitelist, break reminder, blocking & temp pass settings",
+      "docs.file3": "Active session state for shell reload/restart resilience",
+      "oss.title": "Open source standalone & in-repo",
+      "oss.p": "Available as a standalone installable Omarchy plugin repository and mirrored inside Focus Must under omarchy-plugin/, both MIT-licensed.",
+      "oss.pluginRepo": "Open Plugin Repo",
+      "oss.monoRepo": "View in Focus Must Repo",
+      "footer.home": "macOS Home",
+      "footer.pluginRepo": "Omarchy Plugin Repo",
+      "footer.license": "License",
+      "footer.copy": "© 2026 Focus Must contributors · Open source under the MIT License · Know what to do first, then start",
+      "a11y.theme": "Toggle light / dark theme",
+      "a11y.lang": "切换为中文"
+    }
+  };
+
+  var LANG_KEY = "fm-lang";
+  var langToggle = document.getElementById("lang-toggle");
+  function detectLang() {
+    var stored = null;
+    try { stored = localStorage.getItem(LANG_KEY); } catch (e) {}
+    if (stored === "zh" || stored === "en") return stored;
+    return (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+  }
+  function resolvedTheme() {
+    var t = root.getAttribute("data-theme");
+    if (t === "light" || t === "dark") return t;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  function applyLang(lang) {
+    var dict = I18N[lang] || I18N.zh;
+    root.lang = lang === "en" ? "en" : "zh-CN";
+    root.setAttribute("data-lang", lang);
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      var k = el.getAttribute("data-i18n");
+      if (dict[k] !== undefined) el.textContent = dict[k];
+    });
+    document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
+      var k = el.getAttribute("data-i18n-html");
+      if (dict[k] !== undefined) el.innerHTML = dict[k];
+    });
+    document.title = dict["meta.title"];
+    var desc = document.getElementById("meta-desc");
+    if (desc) desc.setAttribute("content", dict["meta.desc"]);
+    langToggle.textContent = lang === "en" ? "中" : "EN";
+    langToggle.setAttribute("aria-label", dict["a11y.lang"]);
+    var themeToggle = document.getElementById("theme-toggle");
+    themeToggle.setAttribute("aria-label", dict["a11y.theme"]);
+  }
+
+  var storedTheme = null;
+  try { storedTheme = localStorage.getItem("fm-theme"); } catch (e) {}
+  if (storedTheme === "light" || storedTheme === "dark") root.setAttribute("data-theme", storedTheme);
+  var currentLang = detectLang();
+  applyLang(currentLang);
+
+  langToggle.addEventListener("click", function () {
+    currentLang = currentLang === "en" ? "zh" : "en";
+    try { localStorage.setItem(LANG_KEY, currentLang); } catch (e) {}
+    applyLang(currentLang);
+  });
+  document.getElementById("theme-toggle").addEventListener("click", function () {
+    var next = resolvedTheme() === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("fm-theme", next); } catch (e) {}
+  });
+
+  document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var target = document.getElementById(btn.getAttribute("data-copy-target"));
+      if (!target || !navigator.clipboard) return;
+      navigator.clipboard.writeText(target.textContent.trim()).then(function () {
+        var dict = I18N[currentLang] || I18N.zh;
+        btn.textContent = dict["btn.copied"];
+        setTimeout(function () { btn.textContent = dict["btn.copy"]; }, 1600);
+      }).catch(function () {});
+    });
+  });
+})();
+</script>
+</body>
+</html>
