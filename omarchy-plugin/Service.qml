@@ -1442,6 +1442,18 @@ Item {
         } catch (e) {
           root.lastError = String(e)
         }
+      } else if (exitCode === 0 && root._activeWriteCmd === "append-usage") {
+        // The ranking changes as soon as a session's app usage lands.
+        try {
+          var usage = JSON.parse(String(writeStdout.text || root._activeWriteStdout || "{}"))
+          if (usage.app_ranking) {
+            var nextAnalytics = Object.assign({}, root.analyticsData)
+            nextAnalytics.app_ranking = usage.app_ranking
+            root.analyticsData = nextAnalytics
+          }
+        } catch (e) {
+          root.lastError = String(e)
+        }
       } else if (exitCode !== 0) {
         root.lastError = String(writeStderr.text || root._activeWriteStderr || "Storage write failed").trim()
       }

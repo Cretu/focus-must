@@ -615,11 +615,13 @@ def main() -> int:
             conn = open_db()
             try:
                 recorded = append_session(conn, payload)
+                analytics = load_analytics(conn)
+                analytics["app_ranking"] = safe_app_ranking()
                 out = {
                     "ok": True,
                     "recorded": recorded,
                     "history": load_history_page(conn, 0, 50),
-                    "analytics": load_analytics(conn),
+                    "analytics": analytics,
                 }
             finally:
                 conn.close()
