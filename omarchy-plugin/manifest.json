@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.cretu.focus-must",
   "name": "Focus Must",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Cretu",
   "license": "MIT",
   "description": "Intentional focus timer, app whitelist blocker, break timer, session history, and analytics for Omarchy.",
@@ -29,7 +29,10 @@
       "breakReminderMinutes": 0,
       "soundAlerts": true,
       "blockDistractions": true,
-      "allowTempPass": true
+      "allowTempPass": true,
+      "allowPause": true,
+      "focusDurationMinutes": 0,
+      "allowEarlyEnd": true
     },
     "schema": [
       {
@@ -57,6 +60,27 @@
         "key": "allowTempPass",
         "type": "boolean",
         "label": "Allow temporary 2-minute pass when blocked",
+        "defaultValue": true
+      },
+      {
+        "key": "allowPause",
+        "type": "boolean",
+        "label": "Allow pausing during focus",
+        "defaultValue": true
+      },
+      {
+        "key": "focusDurationMinutes",
+        "type": "integer",
+        "label": "Default focus length (minutes, 0 = open-ended)",
+        "min": 0,
+        "max": 480,
+        "step": 5,
+        "defaultValue": 0
+      },
+      {
+        "key": "allowEarlyEnd",
+        "type": "boolean",
+        "label": "Allow ending a session before its target length",
         "defaultValue": true
       }
     ]

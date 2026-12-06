@@ -12,14 +12,17 @@ Part of the [Focus Must](https://github.com/Cretu/focus-must) project ([Product 
 
 - **Plan First, Then Focus**: Require a clear task description before starting a focus session; quick-fill from recent tasks.
 - **App Whitelist Control**: Pick allowed apps from currently running Hyprland windows (with search and default whitelist presets).
-- **Multi-Monitor Layer Shield**: Independently checks each display's active workspace (including special workspaces such as `special:minimized` when they are shown). When a pre-existing non-whitelisted app is visible in the foreground of any display, that display is covered with a full-screen `WlrLayer.Overlay` shield that captures all pointer input (nothing underneath can be clicked or scrolled). The shield on the focused display also holds `WlrKeyboardFocus.Exclusive`, so the blocked app underneath can never be typed into; shields on other displays stay keyboard-less so they cannot pull focus across screens. The shield shows the live timer, task, offending app(s), and quick actions (`Minimize App`, `Pause Focus`, and optionally `Allow 2m`).
+- **Multi-Monitor Layer Shield**: Independently checks each display's active workspace (including special workspaces such as `special:minimized` when they are shown). When a pre-existing non-whitelisted app is visible in the foreground of any display, that display is covered with a full-screen `WlrLayer.Overlay` shield that captures all pointer input (nothing underneath can be clicked or scrolled). The shield on the focused display also holds `WlrKeyboardFocus.Exclusive`, so the blocked app underneath can never be typed into; shields on other displays stay keyboard-less so they cannot pull focus across screens. The shield shows the live timer, task, offending app(s), and quick actions (`Got it` — tucks the app into the minimized dock, `Pause Focus`, and optionally `Allow 2m`).
 - **System-Level New Launch Blocking**: Intercepts `openwindow` events during focus and immediately closes newly launched non-whitelisted windows via Hyprland (`hl.dsp.window.close`), showing a desktop notification and optional alert sound.
 - **Configurable Temporary Pass**: Users control whether the **Allow temporary pass (2m)** option appears on shield overlays, notification actions, and IPC (`allow_temp_pass`).
 - **Pause & Resume**: Pause distraction blocking at any time, adjust the session whitelist, and resume without counting paused time toward elapsed focus duration.
+- **Session Rules You Control**: Per-user settings decide whether pausing is allowed, whether a session may end before its target length, and the default focus length (`0` = open-ended). A session that reaches its target length ends itself, records itself, and notifies you.
+- **Bar Position**: Move the widget between bar sections (`left`, `centerBegin`, `center`, `centerEnd`, `right`, `tray`) from Settings — it uses Omarchy's own `omarchy bar move`.
 - **Breaks & Reminders**: Preset (`5m`, `10m`, `15m`, `30m`, `45m`) and custom break timers (`1–480m`), plus periodic break reminders (`25m`, `45m`, `60m`, `90m`).
 - **History & Analytics**: Day-grouped session history (`All` / `Focus` / `Break` filters, pagination) and analytics (total focus/break time, session count, 30-day trend, 24-hour distribution).
+- **App Usage Ranking**: Foreground time per app is recorded during focus and shown as a ranked list with shares, so you can see what actually filled your sessions.
 - **Live Bilingual UI**: Follows Omarchy's language setting live (`en`, `zh-CN`) and adapts to the active Omarchy theme and bar orientation (`horizontal` / `vertical`).
-- **Local-First Storage**: Shares `~/.focusmust/history.db` (SQLite) with the Focus Must desktop app; plugin settings and active session state live in `~/.focusmust/omarchy-settings.json` and `~/.focusmust/omarchy-session.json`.
+- **Local-First Storage**: Shares `~/.focusmust/history.db` (SQLite) with the Focus Must desktop app; plugin settings and active session state live in `~/.focusmust/omarchy-settings.json` and `~/.focusmust/omarchy-session.json`. Per-app focus usage lives in the plugin's own `~/.focusmust/omarchy-usage.db`, so the shared history schema is never touched.
 - **Private On-Disk Data**: The plugin keeps `~/.focusmust/` at mode `0700` and its data files (including SQLite `-wal` / `-shm` / `-journal` sidecars) at mode `0600`, tightening pre-existing files on every run. JSON writes are atomic and go through unique `0600` temporary files, and the helper process runs with `umask 077`. Storage **fails closed**: before any read or write the helper verifies that the data directory and data files are real (not symlinks), owned by the current user, and private; if that boundary cannot be established it refuses to touch session data and returns a `storage_unavailable` error instead of writing through an unsafe path.
 
 ## Dependencies
@@ -64,13 +67,15 @@ Local history and settings in `~/.focusmust/` are preserved on removal; delete `
 ```bash
 omarchy-shell shell toggle io.github.cretu.focus-must
 omarchy-shell io.github.cretu.focus-must status
-omarchy-shell io.github.cretu.focus-must start "Write release notes" "foot,code"
+omarchy-shell io.github.cretu.focus-must start "Write release notes" "foot,code" 45
 omarchy-shell io.github.cretu.focus-must pause
 omarchy-shell io.github.cretu.focus-must resume
 omarchy-shell io.github.cretu.focus-must stop
 omarchy-shell io.github.cretu.focus-must startBreak 5
 omarchy-shell io.github.cretu.focus-must endBreak
 ```
+
+`start` takes an optional third argument: the session length in minutes (`0` or omitted uses the saved default). `pause` answers `pause_disabled` when pausing is turned off, and `stop` answers `early_end_locked` while early ending is disabled and the target length has not been reached.
 
 Diagnostics (read-only): `omarchy-shell io.github.cretu.focus-must debug` prints what the shield would currently cover per display — screens, active/special workspaces, blocked apps, whitelist state, and every parsed toplevel.
 

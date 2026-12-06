@@ -20,12 +20,16 @@ from typing import Any
 
 DATA_DIR = Path.home() / ".focusmust"
 DB_PATH = DATA_DIR / "history.db"
+# Kept separate from the desktop app's history.db so the shared schema stays untouched.
+USAGE_DB_PATH = DATA_DIR / "omarchy-usage.db"
 SETTINGS_PATH = DATA_DIR / "omarchy-settings.json"
 LEGACY_SETTINGS_PATH = DATA_DIR / "settings.json"
 SESSION_PATH = DATA_DIR / "omarchy-session.json"
 
 MAX_WHITELIST_ITEMS = 200
 MAX_STRING_LEN = 500
+MAX_FOCUS_MINUTES = 480
+APP_RANKING_LIMIT = 8
 
 # Session history and active task details are private to the user account.
 DATA_DIR_MODE = 0o700
@@ -84,10 +88,11 @@ def ensure_data_dir() -> None:
 
 def _restrict_data_files() -> None:
     """Restrict and verify existing data files, including SQLite sidecars."""
-    for path in (DB_PATH, SETTINGS_PATH, LEGACY_SETTINGS_PATH, SESSION_PATH):
+    for path in (DB_PATH, USAGE_DB_PATH, SETTINGS_PATH, LEGACY_SETTINGS_PATH, SESSION_PATH):
         _secure_existing(path, FILE_MODE, directory=False)
-    for suffix in DB_SIDECAR_SUFFIXES:
-        _secure_existing(Path(str(DB_PATH) + suffix), FILE_MODE, directory=False)
+    for base in (DB_PATH, USAGE_DB_PATH):
+        for suffix in DB_SIDECAR_SUFFIXES:
+            _secure_existing(Path(str(base) + suffix), FILE_MODE, directory=False)
 
 
 def ensure_storage_boundary() -> None:
@@ -183,6 +188,9 @@ def load_settings() -> dict[str, Any]:
         "sound_alerts": True,
         "block_distractions": True,
         "allow_temp_pass": True,
+        "allow_pause": True,
+        "focus_duration_minutes": 0,
+        "allow_early_end": True,
     }
     if SETTINGS_PATH.exists():
         try:
@@ -196,6 +204,11 @@ def load_settings() -> dict[str, Any]:
                     "sound_alerts": bool(raw.get("sound_alerts", True)),
                     "block_distractions": bool(raw.get("block_distractions", True)),
                     "allow_temp_pass": bool(raw.get("allow_temp_pass", True)),
+                    "allow_pause": bool(raw.get("allow_pause", True)),
+                    "focus_duration_minutes": clamp_int(
+                        raw.get("focus_duration_minutes"), 0, 0, MAX_FOCUS_MINUTES
+                    ),
+                    "allow_early_end": bool(raw.get("allow_early_end", True)),
                 }
         except (OSError, ValueError):
             pass
@@ -223,6 +236,11 @@ def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
         "sound_alerts": bool(payload.get("sound_alerts", True)),
         "block_distractions": bool(payload.get("block_distractions", True)),
         "allow_temp_pass": bool(payload.get("allow_temp_pass", True)),
+        "allow_pause": bool(payload.get("allow_pause", True)),
+        "focus_duration_minutes": clamp_int(
+            payload.get("focus_duration_minutes"), 0, 0, MAX_FOCUS_MINUTES
+        ),
+        "allow_early_end": bool(payload.get("allow_early_end", True)),
     }
     _atomic_write_json(SETTINGS_PATH, cleaned)
     return cleaned
@@ -256,6 +274,9 @@ def load_session() -> dict[str, Any]:
             "task_description": clean_str(raw.get("task_description"), 400),
             "session_whitelist": clean_whitelist(raw.get("session_whitelist")),
             "reminders_fired": clamp_int(raw.get("reminders_fired"), 0, 0, 1000),
+            "focus_target_minutes": clamp_int(
+                raw.get("focus_target_minutes"), 0, 0, MAX_FOCUS_MINUTES
+            ),
         }
     except (OSError, ValueError):
         return {}
@@ -278,6 +299,9 @@ def save_session(payload: dict[str, Any]) -> dict[str, Any]:
         "task_description": clean_str(payload.get("task_description"), 400),
         "session_whitelist": clean_whitelist(payload.get("session_whitelist")),
         "reminders_fired": clamp_int(payload.get("reminders_fired"), 0, 0, 1000),
+        "focus_target_minutes": clamp_int(
+            payload.get("focus_target_minutes"), 0, 0, MAX_FOCUS_MINUTES
+        ),
     }
     _atomic_write_json(SESSION_PATH, cleaned)
     return cleaned
@@ -423,6 +447,112 @@ def append_session(conn: sqlite3.Connection, payload: dict[str, Any]) -> bool:
     return True
 
 
+
+# ---- Focus app usage -------------------------------------------------------
+
+
+def open_usage_db() -> sqlite3.Connection:
+    """Open the plugin's own usage database (never the shared history schema)."""
+    ensure_storage_boundary()
+    conn = sqlite3.connect(str(USAGE_DB_PATH), timeout=5.0)
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_usage (
+            session_started_at INTEGER NOT NULL,
+            app_id TEXT NOT NULL,
+            seconds INTEGER NOT NULL,
+            PRIMARY KEY (session_started_at, app_id)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_app_usage_app ON app_usage(app_id)")
+    conn.commit()
+    _restrict_data_files()
+    return conn
+
+
+def append_usage(conn: sqlite3.Connection, payload: dict[str, Any]) -> int:
+    started_at = clamp_int(
+        payload.get("session_started_at"), 0, 0, int(time.time()) + 86400
+    )
+    entries = payload.get("entries")
+    if started_at <= 0 or not isinstance(entries, list):
+        return 0
+
+    rows: list[tuple[int, str, int]] = []
+    for item in entries[:500]:
+        if not isinstance(item, dict):
+            continue
+        app_id = clean_str(item.get("app_id"), 200).lower()
+        seconds = clamp_int(item.get("seconds"), 0, 0, 86400 * 7)
+        if not app_id or seconds <= 0:
+            continue
+        rows.append((started_at, app_id, seconds))
+    if not rows:
+        return 0
+
+    conn.executemany(
+        """
+        INSERT INTO app_usage (session_started_at, app_id, seconds)
+        VALUES (?, ?, ?)
+        ON CONFLICT(session_started_at, app_id)
+        DO UPDATE SET seconds = seconds + excluded.seconds
+        """,
+        rows,
+    )
+    conn.commit()
+    return len(rows)
+
+
+def load_app_ranking(
+    conn: sqlite3.Connection, limit: int = APP_RANKING_LIMIT, days: int = 0
+) -> dict[str, Any]:
+    limit = max(1, min(50, int(limit)))
+    days = max(0, min(3650, int(days)))
+    params: list[Any] = []
+    where = ""
+    if days > 0:
+        where = "WHERE session_started_at >= ?"
+        params.append(int(time.time()) - days * 86400)
+
+    rows = conn.execute(
+        f"""
+        SELECT app_id, SUM(seconds) AS total
+        FROM app_usage
+        {where}
+        GROUP BY app_id
+        ORDER BY total DESC, app_id ASC
+        LIMIT ?
+        """,
+        params + [limit],
+    ).fetchall()
+    total_row = conn.execute(
+        f"SELECT COALESCE(SUM(seconds), 0) FROM app_usage {where}", params
+    ).fetchone()
+
+    return {
+        "items": [
+            {"app_id": str(row[0]), "seconds": int(row[1] or 0)} for row in rows
+        ],
+        "total_seconds": int(total_row[0] or 0),
+    }
+
+
+def safe_app_ranking(limit: int = APP_RANKING_LIMIT, days: int = 0) -> dict[str, Any]:
+    """Ranking for read commands; a broken usage database must not hide history."""
+    try:
+        conn = open_usage_db()
+    except (StorageError, sqlite3.Error):
+        raise
+    try:
+        return load_app_ranking(conn, limit, days)
+    except sqlite3.Error:
+        return {"items": [], "total_seconds": 0}
+    finally:
+        conn.close()
+
+
 def read_stdin_json() -> dict[str, Any]:
     raw = sys.stdin.read()
     if not raw.strip():
@@ -455,11 +585,13 @@ def main() -> int:
         if cmd == "load":
             conn = open_db()
             try:
+                analytics = load_analytics(conn)
+                analytics["app_ranking"] = safe_app_ranking()
                 out = {
                     "settings": load_settings(),
                     "session": load_session(),
                     "history": load_history_page(conn, 0, 50),
-                    "analytics": load_analytics(conn),
+                    "analytics": analytics,
                 }
             finally:
                 conn.close()
@@ -494,6 +626,32 @@ def main() -> int:
             print(json.dumps(out))
             return 0
 
+        if cmd == "append-usage":
+            payload = read_stdin_json()
+            conn = open_usage_db()
+            try:
+                recorded = append_usage(conn, payload)
+                out = {
+                    "ok": True,
+                    "recorded": recorded,
+                    "app_ranking": load_app_ranking(conn),
+                }
+            finally:
+                conn.close()
+            print(json.dumps(out))
+            return 0
+
+        if cmd == "app-ranking":
+            limit = clamp_int(sys.argv[2] if len(sys.argv) > 2 else APP_RANKING_LIMIT, APP_RANKING_LIMIT, 1, 50)
+            days = clamp_int(sys.argv[3] if len(sys.argv) > 3 else 0, 0, 0, 3650)
+            conn = open_usage_db()
+            try:
+                out = load_app_ranking(conn, limit, days)
+            finally:
+                conn.close()
+            print(json.dumps(out))
+            return 0
+
         if cmd == "history-page":
             offset = clamp_int(sys.argv[2] if len(sys.argv) > 2 else 0, 0, 0, 1000000)
             limit = clamp_int(sys.argv[3] if len(sys.argv) > 3 else 50, 50, 1, 500)
@@ -509,6 +667,7 @@ def main() -> int:
             conn = open_db()
             try:
                 out = load_analytics(conn)
+                out["app_ranking"] = safe_app_ranking()
             finally:
                 conn.close()
             print(json.dumps(out))

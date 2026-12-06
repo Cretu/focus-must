@@ -11,6 +11,7 @@ import "Model.js" as Model
 Item {
   id: root
 
+  readonly property string pluginId: "io.github.cretu.focus-must"
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
   property var shell: null
   property var manifest: null
@@ -37,7 +38,15 @@ Item {
   property bool soundAlerts: true
   property bool blockDistractions: true
   property bool allowTempPass: true
+  property bool allowPause: true
+  // Default focus length used when a session starts without an explicit one.
+  property int focusDurationMinutes: 0
+  property bool allowEarlyEnd: true
   property int remindersFired: 0
+  // Length this session was started with; 0 means open-ended.
+  property int focusTargetMinutes: 0
+  // normalizedAppId -> seconds of foreground time during the running session.
+  property var _usageByApp: ({})
 
   property bool breakReminderVisible: false
   property int breakReminderFiredMinutes: 0
@@ -72,6 +81,16 @@ Item {
   readonly property int breakRemainingSecs: isOnBreak
     ? Math.max(0, freeActivityEndAt - nowSecs)
     : 0
+  readonly property int focusTargetSecs: focusTargetMinutes * 60
+  readonly property int focusRemainingSecs: isFocusing && focusTargetMinutes > 0
+    ? Math.max(0, focusTargetSecs - elapsedSecs)
+    : 0
+  readonly property bool canPause: isFocusing && !paused && allowPause
+  // Early ending is only locked while a target length is still ahead of the user.
+  readonly property bool earlyEndLocked: isFocusing
+    && !allowEarlyEnd
+    && focusTargetMinutes > 0
+    && elapsedSecs < focusTargetSecs
 
   // ---- History & Analytics ------------------------------------------------
   property var historyItems: []
@@ -86,7 +105,8 @@ Item {
       break_sessions: 0
     },
     daily_trend: [],
-    focus_hour_distribution: []
+    focus_hour_distribution: [],
+    app_ranking: { items: [], total_seconds: 0 }
   })
   readonly property var recentTasks: Model.recentTasksFromHistory(historyItems, 6)
 
@@ -94,6 +114,11 @@ Item {
   property var runningApps: []
   property bool loaded: false
   property string lastError: ""
+
+  // ---- Bar placement ------------------------------------------------------
+  // Section of the bar this widget currently sits in ("" when not placed).
+  property string barSection: ""
+  readonly property var barSections: ["left", "centerBegin", "center", "centerEnd", "right", "tray"]
 
   // ---- Storage Process Queue ----------------------------------------------
   property var _writeQueue: []
@@ -137,8 +162,42 @@ Item {
       free_activity_end_at: root.freeActivityEndAt,
       task_description: root.taskDescription,
       session_whitelist: root.sessionWhitelist,
-      reminders_fired: root.remindersFired
+      reminders_fired: root.remindersFired,
+      focus_target_minutes: root.focusTargetMinutes
     })
+  }
+
+  // Foreground time per app, flushed once the session it belongs to is recorded.
+  function _flushUsage(sessionStartedAt) {
+    var entries = []
+    for (var key in root._usageByApp) {
+      var secs = Math.max(0, Math.floor(Number(root._usageByApp[key]) || 0))
+      if (secs > 0) entries.push({ app_id: key, seconds: secs })
+    }
+    root._usageByApp = ({})
+    if (entries.length === 0 || sessionStartedAt <= 0) return
+    _enqueueStorageWrite("append-usage", {
+      session_started_at: sessionStartedAt,
+      entries: entries
+    })
+  }
+
+  // One tick of foreground time for the app the user is actually working in.
+  function _trackActiveAppUsage() {
+    var appId = ""
+    var activeWl = ToplevelManager.activeToplevel
+    if (activeWl && activeWl.appId) appId = String(activeWl.appId).trim()
+    if (!appId) {
+      var info = _extractToplevelInfo(Hyprland.activeToplevel)
+      if (info) appId = info.appId
+    }
+    // The shell and portal helpers are not "apps the user chose to use".
+    if (!appId || Model.isAlwaysAllowedAppId(appId)) return
+    var key = Model.normalizeAppId(appId)
+    if (!key) return
+    var next = Object.assign({}, root._usageByApp)
+    next[key] = Math.max(0, Math.floor(Number(next[key]) || 0)) + 1
+    root._usageByApp = next
   }
 
   function _appendCompletedSession(sessionType, startedAt, endedAt, durationSecs, task, whitelist) {
@@ -303,7 +362,7 @@ Item {
     root.freeActivityEndAt = 0
   }
 
-  function startFocus(task, whitelist) {
+  function startFocus(task, whitelist, targetMinutes) {
     var cleanTask = Model.sanitizePlainText(task, 300)
     if (!cleanTask) return false
     var now = Math.floor(Date.now() / 1000)
@@ -318,6 +377,10 @@ Item {
     root.remindersFired = 0
     root.breakReminderVisible = false
     root.tempAllows = ({})
+    root.focusTargetMinutes = Model.clampFocusMinutes(
+      targetMinutes !== undefined && targetMinutes !== null ? targetMinutes : root.focusDurationMinutes
+    )
+    root._usageByApp = ({})
     snapshotKnownWindows()
     _persistSessionState()
     if (root.shell) root.shell.hide("io.github.cretu.focus-must")
@@ -326,7 +389,7 @@ Item {
   }
 
   function pauseFocus() {
-    if (!root.isFocusing || root.paused) return false
+    if (!root.isFocusing || root.paused || !root.allowPause) return false
     var now = Math.floor(Date.now() / 1000)
     root.nowSecs = now
     root.paused = true
@@ -356,12 +419,13 @@ Item {
     return true
   }
 
-  function endFocus() {
-    if (!root.isFocusing) return false
-    var now = Math.floor(Date.now() / 1000)
+  // Records the running focus session (history + app usage) and clears its state.
+  function _finalizeFocusSession(now) {
     var effectiveEnd = root.paused && root.pausedAt > 0 ? root.pausedAt : now
     var dur = Math.max(0, effectiveEnd - root.focusStartedAt)
-    _appendCompletedSession("focus", root.focusStartedAt, effectiveEnd, dur, root.taskDescription, root.sessionWhitelist)
+    var startedAt = root.focusStartedAt
+    _appendCompletedSession("focus", startedAt, effectiveEnd, dur, root.taskDescription, root.sessionWhitelist)
+    _flushUsage(startedAt)
 
     root.focusStartedAt = 0
     root.paused = false
@@ -369,34 +433,45 @@ Item {
     root.taskDescription = ""
     root.sessionWhitelist = []
     root.remindersFired = 0
+    root.focusTargetMinutes = 0
     root.breakReminderVisible = false
     root.tempAllows = ({})
     root._knownWindowAddresses = ({})
     root._closingAddresses = ({})
+  }
+
+  // `force` is used by the automatic completion when the target length is reached.
+  function endFocus(force) {
+    if (!root.isFocusing) return false
+    if (!force && root.earlyEndLocked) return false
+    var now = Math.floor(Date.now() / 1000)
+    _finalizeFocusSession(now)
     root.hyprRevision++
     _persistSessionState()
     return true
+  }
+
+  function _completeFocusTarget(now) {
+    var minutes = root.focusTargetMinutes
+    _finalizeFocusSession(now)
+    root.hyprRevision++
+    _persistSessionState()
+    if (root.soundAlerts) root.playAlertSound()
+    root.sendNotification(
+      strings.t("notify.focusDoneTitle"),
+      strings.t("notify.focusDoneBody").arg(Commons.I18n.formatNumber(minutes)),
+      "",
+      false,
+      "normal"
+    )
+    if (root.shell) root.shell.summon("io.github.cretu.focus-must", "{}")
   }
 
   function startBreak(minutes) {
     var mins = Math.max(1, Math.min(Model.MAX_BREAK_MINUTES, Math.floor(Number(minutes) || 0)))
     if (!mins) return false
     var now = Math.floor(Date.now() / 1000)
-    if (root.isFocusing) {
-      var effectiveEnd = root.paused && root.pausedAt > 0 ? root.pausedAt : now
-      var dur = Math.max(0, effectiveEnd - root.focusStartedAt)
-      _appendCompletedSession("focus", root.focusStartedAt, effectiveEnd, dur, root.taskDescription, root.sessionWhitelist)
-    }
-    root.focusStartedAt = 0
-    root.paused = false
-    root.pausedAt = 0
-    root.taskDescription = ""
-    root.sessionWhitelist = []
-    root.remindersFired = 0
-    root.breakReminderVisible = false
-    root.tempAllows = ({})
-    root._knownWindowAddresses = ({})
-    root._closingAddresses = ({})
+    if (root.isFocusing) _finalizeFocusSession(now)
 
     root.nowSecs = now
     root.freeActivityStartedAt = now
@@ -472,14 +547,24 @@ Item {
     }
   }
 
-  function saveSettings(newDefaultWhitelist, newGoalMinutes, newSoundAlerts, newBlockDistractions, newAllowTempPass) {
-    root.defaultWhitelist = Array.isArray(newDefaultWhitelist) ? newDefaultWhitelist.slice() : []
-    root.focusGoalMinutes = Math.max(0, Math.min(180, Math.floor(Number(newGoalMinutes) || 0)))
-    root.soundAlerts = !!newSoundAlerts
-    root.blockDistractions = !!newBlockDistractions
-    root.allowTempPass = !!newAllowTempPass
+  function saveSettings(opts) {
+    var o = opts || ({})
+    root.defaultWhitelist = Array.isArray(o.defaultWhitelist) ? o.defaultWhitelist.slice() : []
+    root.focusGoalMinutes = Math.max(0, Math.min(180, Math.floor(Number(o.breakReminderMinutes) || 0)))
+    root.soundAlerts = o.soundAlerts !== undefined ? !!o.soundAlerts : root.soundAlerts
+    root.blockDistractions = o.blockDistractions !== undefined ? !!o.blockDistractions : root.blockDistractions
+    root.allowTempPass = o.allowTempPass !== undefined ? !!o.allowTempPass : root.allowTempPass
+    root.allowPause = o.allowPause !== undefined ? !!o.allowPause : root.allowPause
+    root.allowEarlyEnd = o.allowEarlyEnd !== undefined ? !!o.allowEarlyEnd : root.allowEarlyEnd
+    root.focusDurationMinutes = Model.clampFocusMinutes(
+      o.focusDurationMinutes !== undefined ? o.focusDurationMinutes : root.focusDurationMinutes
+    )
     if (!root.allowTempPass) {
       root.tempAllows = ({})
+    }
+    // Pausing is disabled while a session runs, so it cannot be undone mid-session.
+    if (!root.allowPause && root.isFocusing && root.paused) {
+      root.resumeFocus()
     }
     root.hyprRevision++
     _enqueueStorageWrite("save-settings", {
@@ -487,7 +572,10 @@ Item {
       break_reminder_minutes: root.focusGoalMinutes,
       sound_alerts: root.soundAlerts,
       block_distractions: root.blockDistractions,
-      allow_temp_pass: root.allowTempPass
+      allow_temp_pass: root.allowTempPass,
+      allow_pause: root.allowPause,
+      focus_duration_minutes: root.focusDurationMinutes,
+      allow_early_end: root.allowEarlyEnd
     })
   }
 
@@ -578,6 +666,61 @@ Item {
     })
   }
 
+  // ---- Bar placement ------------------------------------------------------
+  function _applyShellConfig(raw) {
+    try {
+      var cfg = JSON.parse(String(raw || "{}"))
+      var layout = cfg && cfg.bar && cfg.bar.layout ? cfg.bar.layout : ({})
+      for (var i = 0; i < root.barSections.length; i++) {
+        var section = root.barSections[i]
+        var arr = layout[section]
+        if (!Array.isArray(arr)) continue
+        for (var j = 0; j < arr.length; j++) {
+          var entry = arr[j]
+          if (entry && String(entry.id || "") === root.pluginId) {
+            root.barSection = section
+            return
+          }
+        }
+      }
+      root.barSection = ""
+    } catch (e) {
+      // A shell.json we cannot parse simply leaves the current section unknown.
+    }
+  }
+
+  // Moves the widget with Omarchy's own bar command, so the layout stays authoritative.
+  function setBarSection(section) {
+    var target = String(section || "")
+    if (root.barSections.indexOf(target) === -1) return false
+    if (barMoveProcess.running) return false
+    barMoveProcess.command = ["omarchy", "bar", "move", root.pluginId, "--section", target]
+    barMoveProcess.running = true
+    return true
+  }
+
+  FileView {
+    id: shellConfigFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/shell.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root._applyShellConfig(text())
+    onFileChanged: reload()
+  }
+
+  Process {
+    id: barMoveProcess
+    running: false
+    command: []
+    stderr: StdioCollector { id: barMoveStderr; waitForEnd: true }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        root.lastError = String(barMoveStderr.text || "Could not move the bar widget").trim()
+      }
+      shellConfigFile.reload()
+    }
+  }
+
   // Diagnostics snapshot: what the shield would cover right now, even while idle.
   function debugState() {
     var qsScreens = Quickshell.screens || []
@@ -624,6 +767,13 @@ Item {
       paused: root.paused,
       blockDistractions: root.blockDistractions,
       allowTempPass: root.allowTempPass,
+      allowPause: root.allowPause,
+      allowEarlyEnd: root.allowEarlyEnd,
+      focusDurationMinutes: root.focusDurationMinutes,
+      focusTargetMinutes: root.focusTargetMinutes,
+      earlyEndLocked: root.earlyEndLocked,
+      barSection: root.barSection,
+      usageByApp: root._usageByApp,
       hyprRevision: root.hyprRevision,
       activeMonitorName: root.activeMonitorName,
       lastFrontmost: root.lastFrontmost,
@@ -879,8 +1029,13 @@ Item {
           root.tempAllows = activeTemp
         }
         root._evaluateToplevels()
+        root._trackActiveAppUsage()
 
         var elapsed = Math.max(0, now - root.focusStartedAt)
+        if (root.focusTargetMinutes > 0 && elapsed >= root.focusTargetSecs) {
+          root._completeFocusTarget(now)
+          return
+        }
         if (root.focusGoalMinutes > 0) {
           var goalSecs = root.focusGoalMinutes * 60
           if (elapsed >= goalSecs * (root.remindersFired + 1)) {
@@ -1165,7 +1320,7 @@ Item {
               width: parent.width
               spacing: Style.space(8)
 
-              readonly property int btnCount: root.allowTempPass ? 3 : 2
+              readonly property int btnCount: 1 + (root.allowPause ? 1 : 0) + (root.allowTempPass ? 1 : 0)
               readonly property real btnWidth: (width - spacing * (btnCount - 1)) / btnCount
 
               Button {
@@ -1180,6 +1335,7 @@ Item {
               }
 
               Button {
+                visible: root.allowPause
                 width: parent.btnWidth
                 iconText: "󰏤"
                 text: strings.t("shield.pauseFocus")
@@ -1229,6 +1385,9 @@ Item {
           root.soundAlerts = data.settings.sound_alerts !== false
           root.blockDistractions = data.settings.block_distractions !== false
           root.allowTempPass = data.settings.allow_temp_pass !== false
+          root.allowPause = data.settings.allow_pause !== false
+          root.allowEarlyEnd = data.settings.allow_early_end !== false
+          root.focusDurationMinutes = Model.clampFocusMinutes(data.settings.focus_duration_minutes)
         }
         if (data.session) {
           root.focusStartedAt = Number(data.session.focus_started_at || 0)
@@ -1239,6 +1398,9 @@ Item {
           root.taskDescription = String(data.session.task_description || "")
           root.sessionWhitelist = Array.isArray(data.session.session_whitelist) ? data.session.session_whitelist : []
           root.remindersFired = Number(data.session.reminders_fired || 0)
+          root.focusTargetMinutes = root.focusStartedAt > 0
+            ? Model.clampFocusMinutes(data.session.focus_target_minutes)
+            : 0
         }
         if (data.history) {
           root.historyItems = Array.isArray(data.history.items) ? data.history.items : []

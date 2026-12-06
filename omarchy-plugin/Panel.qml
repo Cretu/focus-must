@@ -90,6 +90,17 @@ Panel {
   property bool settingsSoundDraft: true
   property bool settingsBlockDraft: true
   property bool settingsAllowTempDraft: true
+  property bool settingsAllowPauseDraft: true
+  property bool settingsAllowEarlyEndDraft: true
+  property int settingsFocusDurationDraft: 0
+  // Length for the session about to start; seeded from the saved default.
+  property int planningDurationDraft: 0
+  property bool planningDurationSeeded: false
+
+  readonly property bool canPauseNow: focusService ? focusService.canPause : false
+  readonly property bool earlyEndLocked: focusService ? focusService.earlyEndLocked : false
+  readonly property int focusTargetMinutes: focusService ? focusService.focusTargetMinutes : 0
+  readonly property int focusRemainingSecs: focusService ? focusService.focusRemainingSecs : 0
 
   property bool confirmEndOpen: false
 
@@ -120,6 +131,10 @@ Panel {
       planningWhitelist = focusService.defaultWhitelist.slice()
       planningWhitelistSeeded = true
     }
+    if (force || !planningDurationSeeded) {
+      planningDurationDraft = focusService.focusDurationMinutes
+      planningDurationSeeded = true
+    }
   }
 
   function seedSettingsDrafts() {
@@ -129,6 +144,9 @@ Panel {
     settingsSoundDraft = focusService.soundAlerts
     settingsBlockDraft = focusService.blockDistractions
     settingsAllowTempDraft = focusService.allowTempPass
+    settingsAllowPauseDraft = focusService.allowPause
+    settingsAllowEarlyEndDraft = focusService.allowEarlyEnd
+    settingsFocusDurationDraft = focusService.focusDurationMinutes
   }
 
   function combinedAppList(selectedIds, queryText) {
@@ -177,7 +195,7 @@ Panel {
       return
     }
     taskRequiredError = false
-    if (focusService.startFocus(clean, planningWhitelist)) {
+    if (focusService.startFocus(clean, planningWhitelist, root.planningDurationDraft)) {
       taskDraft = ""
       appSearchQuery = ""
     }
@@ -214,13 +232,16 @@ Panel {
 
   function submitSaveSettings() {
     if (!focusService) return
-    focusService.saveSettings(
-      settingsWhitelistDraft,
-      settingsGoalDraft,
-      settingsSoundDraft,
-      settingsBlockDraft,
-      settingsAllowTempDraft
-    )
+    focusService.saveSettings({
+      defaultWhitelist: settingsWhitelistDraft,
+      breakReminderMinutes: settingsGoalDraft,
+      soundAlerts: settingsSoundDraft,
+      blockDistractions: settingsBlockDraft,
+      allowTempPass: settingsAllowTempDraft,
+      allowPause: settingsAllowPauseDraft,
+      allowEarlyEnd: settingsAllowEarlyEndDraft,
+      focusDurationMinutes: settingsFocusDurationDraft
+    })
     seedPlanningWhitelist(true)
     activeTab = "focus"
   }
@@ -306,16 +327,18 @@ Panel {
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
 
-    function start(task: string, whitelistCsv: string): string {
+    function start(task: string, whitelistCsv: string, minutes: int): string {
       if (!root.focusService) return "unavailable"
       var list = String(whitelistCsv || "").trim()
         ? String(whitelistCsv).split(",").map(function(s) { return s.trim() }).filter(function(s) { return s.length > 0 })
         : root.focusService.defaultWhitelist.slice()
-      return root.focusService.startFocus(task, list) ? "ok" : "invalid_task"
+      var target = minutes > 0 ? minutes : root.focusService.focusDurationMinutes
+      return root.focusService.startFocus(task, list, target) ? "ok" : "invalid_task"
     }
 
     function pause(): string {
       if (!root.focusService) return "unavailable"
+      if (!root.focusService.allowPause) return "pause_disabled"
       return root.focusService.pauseFocus() ? "ok" : "not_focusing"
     }
 
@@ -326,6 +349,7 @@ Panel {
 
     function stop(): string {
       if (!root.focusService) return "unavailable"
+      if (root.focusService.earlyEndLocked) return "early_end_locked"
       return root.focusService.endFocus() ? "ok" : "not_focusing"
     }
 
@@ -818,6 +842,7 @@ Panel {
                 }
 
                 Button {
+                  visible: root.canPauseNow
                   width: (parent.width - parent.spacing * 2) * 0.27
                   iconText: "󰏤"
                   text: strings.t("focus.pauseFocus")
@@ -829,6 +854,7 @@ Panel {
                 }
 
                 Button {
+                  visible: !root.earlyEndLocked
                   width: (parent.width - parent.spacing * 2) * 0.31
                   iconText: "󰓛"
                   text: strings.t("focus.endFocus")
@@ -838,6 +864,20 @@ Panel {
                   bordered: true
                   onClicked: root.confirmEndOpen = true
                 }
+              }
+
+              Text {
+                visible: root.focusTargetMinutes > 0 || root.earlyEndLocked
+                textFormat: Text.PlainText
+                width: parent.width
+                text: root.earlyEndLocked
+                  ? strings.t("focus.earlyEndLocked").arg(root.formatCompactDuration(root.focusRemainingSecs))
+                  : strings.t("focus.targetRemaining").arg(root.formatCompactDuration(root.focusRemainingSecs))
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
               }
             }
 
@@ -1122,6 +1162,49 @@ Panel {
                 }
               }
 
+              // Session length: 0 keeps the session open-ended
+              Column {
+                width: parent.width
+                spacing: Style.space(6)
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: strings.t("planning.duration")
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+
+                Row {
+                  width: parent.width
+                  spacing: Style.space(6)
+
+                  Repeater {
+                    model: [
+                      { minutes: 0, label: strings.t("planning.durationOpen") },
+                      { minutes: 25, label: strings.t("duration.minutesShort").arg(Commons.I18n.formatNumber(25)) },
+                      { minutes: 45, label: strings.t("duration.minutesShort").arg(Commons.I18n.formatNumber(45)) },
+                      { minutes: 60, label: strings.t("duration.minutesShort").arg(Commons.I18n.formatNumber(60)) },
+                      { minutes: 90, label: strings.t("duration.minutesShort").arg(Commons.I18n.formatNumber(90)) }
+                    ]
+
+                    Button {
+                      required property var modelData
+                      width: (parent.width - parent.spacing * 4) / 5
+                      text: modelData.label
+                      fontFamily: root.fontFamily
+                      fontSize: Style.font.caption
+                      horizontalPadding: Style.space(4)
+                      foreground: root.foreground
+                      bordered: true
+                      selected: root.planningDurationDraft === modelData.minutes
+                      onClicked: root.planningDurationDraft = modelData.minutes
+                    }
+                  }
+                }
+              }
+
               // Primary CTA: Start Focus
               Button {
                 width: parent.width
@@ -1314,6 +1397,28 @@ Panel {
             readonly property var hourBuckets: {
               var all = analytics && Array.isArray(analytics.focus_hour_distribution) ? analytics.focus_hour_distribution : []
               return all.filter(function(b) { return Number(b.focus_secs || 0) > 0 })
+            }
+            readonly property var appRanking: {
+              var raw = analytics && analytics.app_ranking ? analytics.app_ranking : null
+              var rows = raw && Array.isArray(raw.items) ? raw.items : []
+              var ranked = Model.rankAppUsage(rows, 8)
+              return ranked.items.map(function(item) {
+                var info = root.focusService ? root.focusService.resolveAppInfo(item.appId) : ({ name: item.appId, icon: "" })
+                return {
+                  appId: item.appId,
+                  name: info.name || item.appId,
+                  icon: info.icon || "",
+                  seconds: item.seconds,
+                  share: item.share
+                }
+              })
+            }
+            readonly property real appRankingMaxShare: {
+              var max = 0
+              for (var i = 0; i < analyticsTab.appRanking.length; i++) {
+                max = Math.max(max, Number(analyticsTab.appRanking[i].share || 0))
+              }
+              return max > 0 ? max : 1
             }
             readonly property int maxTrendFocus: {
               var m = 1
@@ -1541,6 +1646,89 @@ Panel {
                 }
               }
             }
+
+            // Most used apps while focusing
+            Column {
+              width: parent.width
+              spacing: Style.space(6)
+
+              PanelSectionHeader {
+                text: strings.t("analytics.appRanking")
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                visible: analyticsTab.appRanking.length === 0
+                width: parent.width
+                text: strings.t("analytics.appRankingEmpty")
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                wrapMode: Text.WordWrap
+              }
+
+              Repeater {
+                model: analyticsTab.appRanking
+
+                Row {
+                  required property var modelData
+                  width: parent.width
+                  spacing: Style.space(8)
+                  height: Style.space(24)
+
+                  Text {
+                    textFormat: Text.PlainText
+                    width: Style.space(18)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: String(modelData.icon || "")
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.bodySmall
+                  }
+
+                  Text {
+                    textFormat: Text.PlainText
+                    width: Style.space(110)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: String(modelData.name || modelData.appId)
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideRight
+                  }
+
+                  Rectangle {
+                    width: parent.width - Style.space(18) - Style.space(110) - appShareText.width - parent.spacing * 3
+                    height: Style.space(6)
+                    anchors.verticalCenter: parent.verticalCenter
+                    radius: Style.cornerRadius > 0 ? height / 2 : 0
+                    color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12)
+
+                    Rectangle {
+                      width: parent.width * Math.min(1, Number(modelData.share || 0) / analyticsTab.appRankingMaxShare)
+                      height: parent.height
+                      radius: parent.radius
+                      color: root.accent
+                    }
+                  }
+
+                  Text {
+                    id: appShareText
+                    textFormat: Text.PlainText
+                    width: Style.space(92)
+                    horizontalAlignment: Text.AlignRight
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.formatCompactDuration(modelData.seconds)
+                        + " · " + Math.round(Number(modelData.share || 0) * 100) + "%"
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
+                }
+              }
+            }
           }
 
           // =================================================================
@@ -1751,6 +1939,168 @@ Panel {
                 foreground: root.foreground
                 accent: root.accent
                 onToggled: root.settingsAllowTempDraft = !root.settingsAllowTempDraft
+              }
+            }
+
+            Row {
+              width: parent.width
+              spacing: Style.space(8)
+
+              Column {
+                width: parent.width - allowPauseSwitch.width - parent.spacing
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: strings.t("settings.allowPause")
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: strings.t("settings.allowPauseHint")
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  wrapMode: Text.WordWrap
+                }
+              }
+
+              ToggleSwitch {
+                id: allowPauseSwitch
+                checked: root.settingsAllowPauseDraft
+                foreground: root.foreground
+                accent: root.accent
+                onToggled: root.settingsAllowPauseDraft = !root.settingsAllowPauseDraft
+              }
+            }
+
+            Row {
+              width: parent.width
+              spacing: Style.space(8)
+
+              Column {
+                width: parent.width - allowEarlyEndSwitch.width - parent.spacing
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: strings.t("settings.allowEarlyEnd")
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: strings.t("settings.allowEarlyEndHint")
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  wrapMode: Text.WordWrap
+                }
+              }
+
+              ToggleSwitch {
+                id: allowEarlyEndSwitch
+                checked: root.settingsAllowEarlyEndDraft
+                foreground: root.foreground
+                accent: root.accent
+                onToggled: root.settingsAllowEarlyEndDraft = !root.settingsAllowEarlyEndDraft
+              }
+            }
+
+            Row {
+              width: parent.width
+              spacing: Style.space(8)
+
+              Column {
+                width: parent.width - focusDurationBox.width - parent.spacing
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: strings.t("settings.focusDuration")
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: strings.t("settings.focusDurationHint")
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  wrapMode: Text.WordWrap
+                }
+              }
+
+              TextField {
+                id: focusDurationBox
+                width: Style.space(72)
+                foreground: root.foreground
+                placeholderText: strings.t("planning.customMinutes")
+                inputMethodHints: Qt.ImhDigitsOnly
+                text: root.settingsFocusDurationDraft > 0 ? String(root.settingsFocusDurationDraft) : ""
+                onTextChanged: root.settingsFocusDurationDraft = Model.clampFocusMinutes(text)
+              }
+            }
+
+            Column {
+              width: parent.width
+              spacing: Style.space(6)
+
+              Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                text: strings.t("settings.barSection")
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.bodySmall
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                text: strings.t("settings.barSectionHint")
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WordWrap
+              }
+
+              Row {
+                width: parent.width
+                spacing: Style.space(4)
+
+                Repeater {
+                  model: root.focusService ? root.focusService.barSections : []
+
+                  Button {
+                    required property string modelData
+                    width: (parent.width - parent.spacing * 5) / 6
+                    text: strings.t("settings.section." + modelData)
+                    fontFamily: root.fontFamily
+                    fontSize: Style.font.caption
+                    horizontalPadding: Style.space(2)
+                    foreground: root.foreground
+                    bordered: true
+                    selected: root.focusService && root.focusService.barSection === modelData
+                    onClicked: if (root.focusService) root.focusService.setBarSection(modelData)
+                  }
+                }
               }
             }
 

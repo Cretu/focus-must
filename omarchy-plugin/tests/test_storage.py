@@ -260,6 +260,92 @@ class TestFocusMustPlugin(unittest.TestCase):
         finally:
             os.umask(previous_umask)
 
+    def test_new_settings_and_focus_target_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+
+            loaded = run_storage(home, ["load"])
+            self.assertTrue(loaded["settings"]["allow_pause"])
+            self.assertEqual(loaded["settings"]["focus_duration_minutes"], 0)
+            self.assertTrue(loaded["settings"]["allow_early_end"])
+
+            saved = run_storage(
+                home,
+                ["save-settings"],
+                {
+                    "default_whitelist": ["foot"],
+                    "allow_pause": False,
+                    "focus_duration_minutes": 9999,
+                    "allow_early_end": False,
+                },
+            )
+            self.assertFalse(saved["settings"]["allow_pause"])
+            self.assertEqual(saved["settings"]["focus_duration_minutes"], 480)
+            self.assertFalse(saved["settings"]["allow_early_end"])
+
+            now = int(time.time())
+            run_storage(
+                home,
+                ["save-session"],
+                {"focus_started_at": now - 60, "focus_target_minutes": 45},
+            )
+            reloaded = run_storage(home, ["load"])
+            self.assertEqual(reloaded["session"]["focus_target_minutes"], 45)
+            self.assertEqual(reloaded["settings"]["focus_duration_minutes"], 480)
+
+    def test_app_usage_ranking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            now = int(time.time())
+
+            res = run_storage(
+                home,
+                ["append-usage"],
+                {
+                    "session_started_at": now - 600,
+                    "entries": [
+                        {"app_id": "code", "seconds": 600},
+                        {"app_id": "chrome", "seconds": 1200},
+                        {"app_id": "code", "seconds": 300},
+                        {"app_id": "ignored", "seconds": 0},
+                        {"app_id": "", "seconds": 50},
+                        "not-a-dict",
+                    ],
+                },
+            )
+            self.assertEqual(res["recorded"], 3)
+            ranking = res["app_ranking"]
+            self.assertEqual([item["app_id"] for item in ranking["items"]], ["chrome", "code"])
+            self.assertEqual(ranking["items"][0]["seconds"], 1200)
+            self.assertEqual(ranking["items"][1]["seconds"], 900)
+            self.assertEqual(ranking["total_seconds"], 2100)
+
+            # A second flush for the same session merges instead of duplicating.
+            merged = run_storage(
+                home,
+                ["append-usage"],
+                {
+                    "session_started_at": now - 600,
+                    "entries": [{"app_id": "code", "seconds": 100}],
+                },
+            )
+            self.assertEqual(merged["app_ranking"]["items"][1]["seconds"], 1000)
+
+            # Older usage is excluded by the days filter.
+            run_storage(
+                home,
+                ["append-usage"],
+                {"session_started_at": now - 40 * 86400, "entries": [{"app_id": "old", "seconds": 999}]},
+            )
+            recent = run_storage(home, ["app-ranking", "5", "30"])
+            self.assertNotIn("old", [item["app_id"] for item in recent["items"]])
+            everything = run_storage(home, ["app-ranking", "5", "0"])
+            self.assertIn("old", [item["app_id"] for item in everything["items"]])
+
+            # The usage database stays private like the rest of the data.
+            usage_db = home / ".focusmust" / "omarchy-usage.db"
+            self.assertEqual(stat.S_IMODE(usage_db.stat().st_mode) & 0o077, 0)
+
     def test_storage_fails_closed_when_boundary_cannot_be_secured(self):
         # A data directory that is a symlink to a shared location must be refused.
         with tempfile.TemporaryDirectory() as tmp:

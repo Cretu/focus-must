@@ -175,4 +175,43 @@ const underlayBlocked = M.computeMonitorBlockedItems(
 assert.equal(underlayBlocked.length, 1, "active normal workspace behind special workspace is still checked");
 assert.equal(underlayBlocked[0].appId, "google-chrome");
 
+
+// 6. Focus length clamping and app usage ranking
+assert.equal(M.clampFocusMinutes(0), 0);
+assert.equal(M.clampFocusMinutes(45), 45);
+assert.equal(M.clampFocusMinutes("30"), 30);
+assert.equal(M.clampFocusMinutes(-5), 0);
+assert.equal(M.clampFocusMinutes(9999), 480);
+assert.equal(M.clampFocusMinutes("abc"), 0);
+
+const ranked = M.rankAppUsage(
+  [
+    { app_id: "code", seconds: 600 },
+    { app_id: "chrome", seconds: 1200 },
+    { app_id: "code", seconds: 300 },
+    { app_id: "zero", seconds: 0 },
+    { app_id: "", seconds: 50 },
+    null,
+  ],
+  5
+);
+assert.equal(ranked.totalSeconds, 2100, "totals sum valid rows only");
+assert.equal(
+  JSON.stringify(ranked.items.map((i) => i.appId)),
+  JSON.stringify(["chrome", "code"]),
+  "sorted by seconds desc, duplicates merged"
+);
+assert.equal(ranked.items[0].seconds, 1200);
+assert.equal(ranked.items[1].seconds, 900, "same app rows are merged");
+assert.ok(Math.abs(ranked.items[0].share - 1200 / 2100) < 1e-9, "share is relative to total");
+assert.ok(Math.abs(ranked.items[1].share - 900 / 2100) < 1e-9);
+
+const limited = M.rankAppUsage([{ app_id: "a", seconds: 10 }, { app_id: "b", seconds: 20 }], 1);
+assert.equal(limited.items.length, 1, "limit is respected");
+assert.equal(limited.items[0].appId, "b");
+assert.equal(limited.totalSeconds, 30, "total covers all rows, not just the limited ones");
+
+assert.equal(JSON.stringify(M.rankAppUsage([], 8)), JSON.stringify({ items: [], totalSeconds: 0 }));
+assert.equal(JSON.stringify(M.rankAppUsage(null, 8)), JSON.stringify({ items: [], totalSeconds: 0 }));
+
 console.log("test_model.mjs: all assertions passed");

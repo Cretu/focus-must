@@ -2,6 +2,8 @@
 
 var MIN_SESSION_DURATION_SECS = 10;
 var MAX_BREAK_MINUTES = 480;
+var MAX_FOCUS_MINUTES = 480;
+var APP_RANKING_LIMIT = 8;
 var TEMP_ALLOW_SECONDS = 120;
 var NOTIFY_THROTTLE_SECS = 20;
 
@@ -188,6 +190,54 @@ function toggleArrayItem(arr, item) {
   }
   if (!found && String(item || "").trim() !== "") next.push(String(item).trim());
   return next;
+}
+
+// Focus length in minutes; 0 means an open-ended session.
+function clampFocusMinutes(raw) {
+  var num = Math.floor(Number(raw) || 0);
+  if (!isFinite(num) || num < 0) return 0;
+  return Math.min(MAX_FOCUS_MINUTES, num);
+}
+
+// Turns raw { app_id, seconds } rows into a ranked list with shares of the total.
+// Rows for the same app are merged, so callers may pass per-session rows directly.
+function rankAppUsage(entries, limit) {
+  var max = limit > 0 ? limit : APP_RANKING_LIMIT;
+  var list = Array.isArray(entries) ? entries : [];
+  var byApp = {};
+  var order = [];
+  var total = 0;
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i];
+    if (!entry) continue;
+    var appId = String(entry.app_id !== undefined ? entry.app_id : (entry.appId || "")).trim();
+    var secs = Math.max(0, Math.floor(Number(
+      entry.seconds !== undefined ? entry.seconds : (entry.total_secs || 0)
+    ) || 0));
+    if (!appId || secs <= 0) continue;
+    var key = normalizeAppId(appId);
+    if (!byApp[key]) {
+      byApp[key] = { appId: appId, seconds: 0 };
+      order.push(key);
+    }
+    byApp[key].seconds += secs;
+    total += secs;
+  }
+  var cleaned = [];
+  for (var k = 0; k < order.length; k++) cleaned.push(byApp[order[k]]);
+  cleaned.sort(function(a, b) {
+    if (b.seconds !== a.seconds) return b.seconds - a.seconds;
+    return a.appId < b.appId ? -1 : (a.appId > b.appId ? 1 : 0);
+  });
+  var out = [];
+  for (var j = 0; j < cleaned.length && out.length < max; j++) {
+    out.push({
+      appId: cleaned[j].appId,
+      seconds: cleaned[j].seconds,
+      share: total > 0 ? cleaned[j].seconds / total : 0
+    });
+  }
+  return { items: out, totalSeconds: total };
 }
 
 function normalizeHexAddress(addr) {
