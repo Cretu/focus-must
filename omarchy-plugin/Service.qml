@@ -515,8 +515,26 @@ Item {
     return null
   }
 
-  function blockedAppsOnScreen(screenName, _rev) {
-    if (!root.isFocusing || root.paused || !root.blockDistractions) return []
+  function blockedAppsOnScreen(screenName, _rev, force) {
+    if (!force && (!root.isFocusing || root.paused || !root.blockDistractions)) return []
+    var opts = force ? _debugAllowOpts() : _currentAllowOpts()
+    return _blockedForScreen(screenName, opts)
+  }
+
+  function _debugAllowOpts() {
+    return {
+      isFocusing: true,
+      paused: false,
+      isOnBreak: false,
+      blockDistractions: true,
+      defaultWhitelist: root.defaultWhitelist,
+      sessionWhitelist: root.sessionWhitelist,
+      tempAllows: root.tempAllows,
+      nowSecs: Math.floor(Date.now() / 1000)
+    }
+  }
+
+  function _blockedForScreen(screenName, opts) {
     var monitor = _monitorForScreenName(screenName)
     if (!monitor) return []
 
@@ -542,7 +560,7 @@ Item {
         specialWorkspaceName: specialName
       },
       normalized,
-      _currentAllowOpts(),
+      opts,
       root._closingAddresses,
       Date.now()
     )
@@ -558,6 +576,66 @@ Item {
         workspaceName: item.workspaceName
       }
     })
+  }
+
+  // Diagnostics snapshot: what the shield would cover right now, even while idle.
+  function debugState() {
+    var qsScreens = Quickshell.screens || []
+    var screens = []
+    for (var i = 0; i < qsScreens.length; i++) {
+      var s = qsScreens[i]
+      var name = s && s.name ? String(s.name) : ""
+      var monitor = _monitorForScreenName(name)
+      var ipcMon = monitor && monitor.lastIpcObject ? monitor.lastIpcObject : ({})
+      var activeWs = (monitor && monitor.activeWorkspace) || ipcMon.activeWorkspace || null
+      var special = ipcMon.specialWorkspace || null
+      var items = blockedAppsOnScreen(name, root.hyprRevision, true)
+      screens.push({
+        screen: name,
+        monitorFound: !!monitor,
+        activeWsId: activeWs && activeWs.id !== undefined ? Number(activeWs.id) : -1,
+        activeWsName: activeWs && activeWs.name ? String(activeWs.name) : "",
+        specialName: special && special.name ? String(special.name) : "",
+        blockedCount: items.length,
+        blocked: items.map(function(it) {
+          return it.appId + "@" + it.workspaceName + "(" + it.workspaceId + ")"
+        })
+      })
+    }
+
+    var toplevels = Hyprland.toplevels ? Hyprland.toplevels.values : []
+    var dbgOpts = _debugAllowOpts()
+    var tl = []
+    for (var j = 0; j < toplevels.length; j++) {
+      var info = _extractToplevelInfo(toplevels[j])
+      tl.push(info ? {
+        addr: info.address,
+        appId: info.appId,
+        wsId: info.workspaceId,
+        wsName: info.workspaceName,
+        mapped: info.mapped,
+        hidden: info.hidden,
+        allowed: Model.isAppAllowed(info.appId, dbgOpts)
+      } : { parseError: true })
+    }
+
+    return {
+      isFocusing: root.isFocusing,
+      paused: root.paused,
+      blockDistractions: root.blockDistractions,
+      allowTempPass: root.allowTempPass,
+      hyprRevision: root.hyprRevision,
+      activeMonitorName: root.activeMonitorName,
+      lastFrontmost: root.lastFrontmost,
+      defaultWhitelist: root.defaultWhitelist,
+      sessionWhitelist: root.sessionWhitelist,
+      knownAddresses: Object.keys(root._knownWindowAddresses).length,
+      screenCount: qsScreens.length,
+      monitorCount: Hyprland.monitors ? Hyprland.monitors.values.length : -1,
+      toplevelCount: toplevels.length,
+      screens: screens,
+      toplevels: tl
+    }
   }
 
   function minimizeBlockedOnScreen(screenName) {
@@ -848,6 +926,17 @@ Item {
       readonly property string screenName: modelData && modelData.name ? String(modelData.name) : ""
       readonly property var blockedItems: root.blockedAppsOnScreen(screenName, root.hyprRevision)
       readonly property bool panelOpenHere: !!(root.shell && root.shell.isPluginOpen("io.github.cretu.focus-must"))
+      // The display Hyprland currently focuses; the service's cached name is the
+      // fallback for the moment before the first toplevel evaluation.
+      readonly property string focusedScreenName: {
+        var mon = Hyprland.focusedMonitor
+        var live = mon && mon.name ? String(mon.name) : ""
+        return live !== "" ? live : root.activeMonitorName
+      }
+      // A shield that covers the focused display owns the keyboard for as long as
+      // it is up, so the blocked app underneath can never be typed into. Shields on
+      // other displays stay keyboard-less so they cannot pull focus across screens.
+      readonly property bool ownsKeyboard: !panelOpenHere && screenName !== "" && screenName === focusedScreenName
       property bool focusPrimed: false
 
       Timer {
@@ -859,7 +948,7 @@ Item {
 
       function primeShieldFocus() {
         if (!visible || panelOpenHere) return
-        if (root.activeMonitorName && screenName !== root.activeMonitorName) return
+        if (screenName !== focusedScreenName) return
         shieldWin.focusPrimed = true
         shieldFocusPrimeTimer.restart()
       }
@@ -895,7 +984,7 @@ Item {
       WlrLayershell.layer: panelOpenHere ? WlrLayer.Top : WlrLayer.Overlay
       WlrLayershell.keyboardFocus: panelOpenHere
         ? WlrKeyboardFocus.None
-        : (focusPrimed ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand)
+        : ((ownsKeyboard || focusPrimed) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None)
 
       anchors {
         top: true

@@ -12,7 +12,7 @@ Part of the [Focus Must](https://github.com/Cretu/focus-must) project ([Product 
 
 - **Plan First, Then Focus**: Require a clear task description before starting a focus session; quick-fill from recent tasks.
 - **App Whitelist Control**: Pick allowed apps from currently running Hyprland windows (with search and default whitelist presets).
-- **Multi-Monitor Layer Shield**: Independently checks each display's active workspace (including special workspaces such as `special:minimized` when they are shown). When a pre-existing non-whitelisted app is visible in the foreground of any display, that display is covered with a full-screen `WlrLayer.Overlay` shield that captures all pointer input (nothing underneath can be clicked or scrolled) and takes keyboard focus on the focused display. The shield shows the live timer, task, offending app(s), and quick actions (`Minimize App`, `Pause Focus`, and optionally `Allow 2m`).
+- **Multi-Monitor Layer Shield**: Independently checks each display's active workspace (including special workspaces such as `special:minimized` when they are shown). When a pre-existing non-whitelisted app is visible in the foreground of any display, that display is covered with a full-screen `WlrLayer.Overlay` shield that captures all pointer input (nothing underneath can be clicked or scrolled). The shield on the focused display also holds `WlrKeyboardFocus.Exclusive`, so the blocked app underneath can never be typed into; shields on other displays stay keyboard-less so they cannot pull focus across screens. The shield shows the live timer, task, offending app(s), and quick actions (`Minimize App`, `Pause Focus`, and optionally `Allow 2m`).
 - **System-Level New Launch Blocking**: Intercepts `openwindow` events during focus and immediately closes newly launched non-whitelisted windows via Hyprland (`hl.dsp.window.close`), showing a desktop notification and optional alert sound.
 - **Configurable Temporary Pass**: Users control whether the **Allow temporary pass (2m)** option appears on shield overlays, notification actions, and IPC (`allow_temp_pass`).
 - **Pause & Resume**: Pause distraction blocking at any time, adjust the session whitelist, and resume without counting paused time toward elapsed focus duration.
@@ -71,6 +71,8 @@ omarchy-shell io.github.cretu.focus-must stop
 omarchy-shell io.github.cretu.focus-must startBreak 5
 omarchy-shell io.github.cretu.focus-must endBreak
 ```
+
+Diagnostics (read-only): `omarchy-shell io.github.cretu.focus-must debug` prints what the shield would currently cover per display — screens, active/special workspaces, blocked apps, whitelist state, and every parsed toplevel.
 
 ## Development & Tests
 

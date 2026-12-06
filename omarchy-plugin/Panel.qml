@@ -352,6 +352,12 @@ Panel {
         task: root.focusService ? root.focusService.taskDescription : ""
       })
     }
+
+    function debug(): string {
+      if (!root.focusService) return JSON.stringify({ error: "service unavailable" })
+      return JSON.stringify(root.focusService.debugState())
+    }
+
   }
 
   WidgetButton {

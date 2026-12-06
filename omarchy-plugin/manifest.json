@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.cretu.focus-must",
   "name": "Focus Must",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Cretu",
   "license": "MIT",
   "description": "Intentional focus timer, app whitelist blocker, break timer, session history, and analytics for Omarchy.",
