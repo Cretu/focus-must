@@ -29,6 +29,10 @@ concurrency:
 jobs:
   request:
     runs-on: ubuntu-latest
+    # `secrets` is not available in `if:` expressions, so the presence check is
+    # passed through the job environment first.
+    env:
+      MARKETPLACE_TOKEN_PRESENT: ${{ secrets.MARKETPLACE_TOKEN != '' }}
     steps:
       - name: Check out repository with tags
         uses: actions/checkout@v4
@@ -37,7 +41,7 @@ jobs:
           fetch-tags: true
 
       - name: Require marketplace token
-        if: ${{ secrets.MARKETPLACE_TOKEN == '' }}
+        if: ${{ env.MARKETPLACE_TOKEN_PRESENT != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
