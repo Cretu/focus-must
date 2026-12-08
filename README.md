@@ -205,14 +205,16 @@ omarchy plugin add https://github.com/Cretu/omarchy-focus-must.git --enable
 
 市场**不会自动收录**新提交：插件仓库 `main` 出现新 commit 后，页面会显示 `Update unverified`，需要针对**当前 HEAD 的完整 40 位 SHA** 提交一次验证请求（机器人跑兼容性校验与自动化安全基线，维护者审核后打 `approved-and-verified`，随后原子替换已验证快照）。
 
-推送新版本到插件仓库后，用一条命令发起验证请求（脚本放在主仓库，避免改动已验证的插件仓库 HEAD）：
+发版即同步：插件仓库的 `.github/workflows/marketplace-verification.yml` 会在 **release 发布**、**`v*` 标签推送**或**手动触发**时自动创建该验证请求（需要仓库 secret `MARKETPLACE_TOKEN`：一枚可在 `omacom/omarchy-plugin-marketplace` 开 issue 的令牌）。
+
+本地手动发起（脚本与插件仓库同步镜像）：
 
 ```bash
-./scripts/request-marketplace-verification.sh --dry-run   # 先看将要提交的内容
-./scripts/request-marketplace-verification.sh             # 真正创建验证 Issue
+./omarchy-plugin/scripts/request-marketplace-verification.sh --dry-run   # 先看将要提交的内容
+./omarchy-plugin/scripts/request-marketplace-verification.sh             # 真正创建验证 Issue
 ```
 
-脚本会自动：读取插件仓库 `main` 的 HEAD、跳过「市场已验证该 commit」和「已有同 SHA 的未关闭请求」两种情况、按官方表单的 6 段结构创建 Issue。创建后**不要修改 Issue 的标题或正文**（工作流会校验哈希）。
+脚本会自动读取插件仓库 `main` 的 HEAD、跳过「市场已验证该 commit」与「已有同 SHA 的未关闭请求」，并把旧的未关闭请求标记为 superseded。创建后**不要修改 Issue 的标题或正文**（工作流会校验哈希）。
 
 插件特性：状态栏实时计时器、多屏幕独立图层遮蔽（`WlrLayer.Overlay`）、新开非白名单应用系统级阻止（`hl.dsp.window.close`）、可配置的「临时开启 2 分钟」开关，以及与桌面端共享 `~/.focusmust/history.db` 历史统计。
 

@@ -114,6 +114,15 @@ python3 -m unittest discover -s tests -v
 omarchy plugin validate .
 ```
 
+## Marketplace sync
+
+The marketplace never promotes a new commit on its own, so releases are promoted by workflow:
+
+- `.github/workflows/marketplace-verification.yml` runs when a **release is published**, when a **`v*` tag is pushed**, and on **manual dispatch**. It resolves the exact HEAD and opens a *Verify and publish a newer upstream commit* request.
+- The bot then runs compatibility validation and the automated security baseline for that commit; a marketplace maintainer applies `approved-and-verified`, and publication replaces the verified snapshot. Until then the listing shows *Update unverified*.
+- One repository secret is required: `MARKETPLACE_TOKEN`, a token that may open issues on `omacom/omarchy-plugin-marketplace`. Without it the workflow fails and opens a reminder issue in this repository.
+- The same request can be made locally with `scripts/request-marketplace-verification.sh` (`--dry-run` prints exactly what would be sent).
+
 ## License
 
 Released under the [MIT License](./LICENSE).

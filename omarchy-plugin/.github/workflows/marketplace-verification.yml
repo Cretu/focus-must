@@ -1,0 +1,87 @@
+name: Request marketplace verification
+
+# The Omarchy plugin marketplace never promotes a new commit on its own: after a
+# release, a "Verify and publish a newer upstream commit" issue must be opened
+# for the exact HEAD. This workflow does that automatically; a marketplace
+# maintainer still has to apply `approved-and-verified` after the bot reports.
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit SHA to verify (defaults to main HEAD)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: marketplace-verification
+  cancel-in-progress: false
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository with tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Require marketplace token
+        if: ${{ secrets.MARKETPLACE_TOKEN == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "::error::MARKETPLACE_TOKEN secret is not set. Create a token with issues:write on omacom/omarchy-plugin-marketplace and add it as a repository secret."
+          gh issue list --state open --search "Marketplace verification needs MARKETPLACE_TOKEN in:title" --json number --jq '.[0].number' > /tmp/existing || true
+          existing="$(cat /tmp/existing)"
+          body="The release workflow could not open a marketplace verification request because the \`MARKETPLACE_TOKEN\` secret is missing.
+
+          Create a token that can open issues on \`omacom/omarchy-plugin-marketplace\` and add it to this repository as the secret \`MARKETPLACE_TOKEN\`, then re-run this workflow (or run \`scripts/request-marketplace-verification.sh\` locally)."
+          if [[ -n "$existing" && "$existing" != "null" ]]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "Marketplace verification needs MARKETPLACE_TOKEN" --body "$body"
+          fi
+          exit 1
+
+      - name: Resolve target commit
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          DISPATCH_COMMIT: ${{ inputs.commit }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == "workflow_dispatch" && -n "$DISPATCH_COMMIT" ]]; then
+            sha="$DISPATCH_COMMIT"
+          elif [[ "$EVENT" == "release" ]]; then
+            sha="$(git rev-parse "${RELEASE_TAG}^{commit}")"
+          elif [[ "$EVENT" == "push" ]]; then
+            sha="$(git rev-parse "${REF_NAME}^{commit}")"
+          else
+            sha="$(git rev-parse "origin/${{ github.event.repository.default_branch }}")"
+          fi
+          if [[ ! $sha =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::could not resolve a full commit SHA (got: $sha)"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Target commit: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Request marketplace verification
+        env:
+          GH_TOKEN: ${{ secrets.MARKETPLACE_TOKEN }}
+          PLUGIN_REPO: ${{ github.repository }}
+        run: ./scripts/request-marketplace-verification.sh
